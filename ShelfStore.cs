@@ -17,6 +17,7 @@ namespace DeskShelf
     {
         private static ShelfStore? _instance;
         public static ShelfStore Instance => _instance ??= new ShelfStore();
+        internal static bool HasInstance => _instance != null;
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
@@ -59,12 +60,21 @@ namespace DeskShelf
         private readonly DesktopVaultManager _vault = DesktopVaultManager.Instance;
         private DispatcherTimer? _displayReconcileTimer;
         private DispatcherTimer? _postSettleVerifyTimer;
+        private bool _isInitialized;
         private bool _isDisposed;
 
         private string StoragePath => Path.Combine(AppSettings.AppDataDirectory, "shelves.json");
 
         private ShelfStore()
         {
+            CurrentDisplayConfig = new DisplayConfiguration(Array.Empty<DisplayDescriptor>());
+        }
+
+        public void Initialize()
+        {
+            if (_isInitialized || _isDisposed) return;
+            _isInitialized = true;
+
             CurrentDisplayConfig = DisplayEnvironment.GetCurrentConfiguration();
             Load();
             StartObservingDisplayChanges();
@@ -475,10 +485,6 @@ namespace DeskShelf
                     var newWin = new ShelfWindow(shelf.Id);
                     _activeWindows[shelf.Id] = newWin;
                     newWin.UpdateFromModel(shelf, AllShelvesHidden);
-                    if (!AllShelvesHidden)
-                    {
-                        newWin.Show();
-                    }
                 }
             }
         }

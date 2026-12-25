@@ -59,12 +59,13 @@
 
 ## 🚀 ダウンロード・インストール (Installation)
 
-[GitHub Releases](https://github.com/blue1st/win-desk-shelf/releases) から以下のいずれかの ZIP をダウンロードして解凍し、`DeskShelf.exe` を起動してください（インストーラー不要）。
+[GitHub Releases](https://github.com/blue1st/win-desk-shelf/releases) からインストーラー（推奨）またはポータブル ZIP をダウンロードしてください。
 
 | パッケージ | 説明 |
 | :--- | :--- |
-| `DeskShelf_<version>_win-x64.zip` | 軽量版（.NET 8.0 Desktop Runtime がインストール済みの Windows 向け） |
-| `DeskShelf_<version>_win-x64_standalone.zip` | ランタイム同梱版（.NET 未導入の Windows 10/11 でもそのまま起動可能） |
+| `DeskShelf_<version>_win-x64_setup.exe` | **インストーラー版（推奨・ランタイム同梱）**。ウィザード形式でインストールでき、スタートメニュー登録・自動起動設定・Windows「アプリ」からのアンインストールに対応 |
+| `DeskShelf_<version>_win-x64_standalone.zip` | ポータブル・ランタイム同梱版（インストーラー不要・.NET 未導入でも起動可能） |
+| `DeskShelf_<version>_win-x64.zip` | ポータブル・軽量版（.NET 8.0 Desktop Runtime がインストール済みの Windows 向け） |
 
 ---
 
@@ -108,6 +109,9 @@ dotnet test Tests\DeskShelf.Tests\DeskShelf.Tests.csproj -c Release
 
 :: 単一実行ファイル（dist\DeskShelf.exe）のビルド（または build.bat）
 dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o ./dist
+
+:: インストーラー（dist\release\DeskShelf_<version>_win-x64_setup.exe）のビルド（Inno Setup 6 が必要）
+build-installer.bat
 ```
 
 ---
@@ -120,7 +124,7 @@ dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained false -p:
 
 - `package.json` と `DeskShelf.csproj` のバージョン同期チェック（`node scripts/sync-version.mjs --check`）
 - xUnit ユニットテスト（`dotnet test`）
-- 単一実行ファイル（`dist/DeskShelf.exe`）のリリースビルド検証
+- 単一実行ファイル（`dist/DeskShelf.exe`）および Inno Setup インストーラーのビルド検証
 
 ### リリースフロー（`release-it` + `.github/workflows/release.yml`）
 
@@ -139,7 +143,7 @@ mac 版（`mac-desk-shelf`）と同じ `release-it` ワークフローを採用�
    npm run release:beta
    ```
 3. `v*` タグの push をトリガーに GitHub Actions の `Release` ワークフローが自動起動します：
-   - ユニットテスト実行後、軽量版 ZIP（`DeskShelf_<version>_win-x64.zip`）・ランタイム同梱版 ZIP（`DeskShelf_<version>_win-x64_standalone.zip`）・`SHA256SUMS.txt` を自動ビルドし、GitHub Release のアセットとして添付します。
+   - ユニットテスト実行後、インストーラー（`DeskShelf_<version>_win-x64_setup.exe`）・軽量版 ZIP（`DeskShelf_<version>_win-x64.zip`）・ランタイム同梱版 ZIP（`DeskShelf_<version>_win-x64_standalone.zip`）・`SHA256SUMS.txt` を自動ビルドし、GitHub Release のアセットとして添付します。
 
 ---
 
@@ -169,7 +173,9 @@ win-desk-shelf/
 ├── Win32Helper.cs               # Win32 API (Z-order Hook, Acrylic, DisplayConfig, Icon, Registry)
 ├── App.xaml / .cs               # システムトレイ常駐・通知・メニュー管理
 ├── Tests/DeskShelf.Tests/       # xUnit ユニットテスト群
-├── build.bat / run.bat          # ローカルビルド・起動スクリプト
+├── installer/
+│   └── DeskShelf.iss            # Inno Setup 6 インストーラー定義
+├── build.bat / build-installer.bat / run.bat  # ローカルビルド・起動スクリプト
 ├── LICENSE                      # MIT License
 └── README.md
 ```

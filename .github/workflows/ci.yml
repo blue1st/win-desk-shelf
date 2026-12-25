@@ -47,3 +47,41 @@ jobs:
             exit 1
           }
           Get-Item "dist/DeskShelf.exe" | Format-List Name, Length, VersionInfo
+
+      - name: Verify Inno Setup installer script
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            Write-Error "ISCC.exe not found."
+            exit 1
+          }
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $ver = $pkg.version
+          $asmVer = ($ver -split '[-+]')[0]
+          if (($asmVer -split '\.').Count -eq 3) { $asmVer = "$asmVer.0" }
+          New-Item -ItemType Directory -Force -Path "dist/installer-check" | Out-Null
+          & $iscc `
+            "/DMyAppVersion=$ver" `
+            "/DMyAppAsmVersion=$asmVer" `
+            "/DSourceDir=..\dist" `
+            "/DOutputDir=..\dist\installer-check" `
+            "/DOutputBaseFilename=DeskShelf_${ver}_win-x64_setup" `
+            "installer/DeskShelf.iss"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Inno Setup compilation failed."
+            exit $LASTEXITCODE
+          }
+          Get-Item "dist/installer-check/DeskShelf_${ver}_win-x64_setup.exe" | Format-List Name, Length, VersionInfo

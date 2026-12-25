@@ -1,9 +1,11 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Forms;
+using System.Windows.Threading;
 using WpfApplication = System.Windows.Application;
 using WpfMessageBox = System.Windows.MessageBox;
 
@@ -19,17 +21,86 @@ namespace DeskShelf
         {
             base.OnStartup(e);
 
-            InitializeTrayIcon();
+            DispatcherUnhandledException += OnDispatcherUnhandledException;
+            AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
 
-            var store = ShelfStore.Instance;
-            store.StateChanged += OnAppStateChanged;
+            try
+            {
+                InitializeTrayIcon();
 
-            var updater = UpdateChecker.Instance;
-            updater.StateChanged += OnAppStateChanged;
-            updater.BackgroundUpdateDetected += OnBackgroundUpdateDetected;
-            updater.Start();
+                var store = ShelfStore.Instance;
+                store.StateChanged += OnAppStateChanged;
+                store.Initialize();
 
-            RefreshTrayUI();
+                var updater = UpdateChecker.Instance;
+                updater.StateChanged += OnAppStateChanged;
+                updater.BackgroundUpdateDetected += OnBackgroundUpdateDetected;
+                updater.Start();
+
+                RefreshTrayUI();
+            }
+            catch (Exception ex)
+            {
+                LogCrash("Startup", ex);
+                DisposeTrayIcon();
+                WpfMessageBox.Show(
+                    $"DeskShelf の起動中にエラーが発生しました:\n{ex.Message}",
+                    "DeskShelf エラー",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                Shutdown(1);
+            }
+        }
+
+        private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+        {
+            LogCrash("DispatcherUnhandledException", e.Exception);
+            DisposeTrayIcon();
+        }
+
+        private void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+        {
+            if (e.ExceptionObject is Exception ex)
+            {
+                LogCrash("UnhandledException", ex);
+            }
+            DisposeTrayIcon();
+        }
+
+        private static void LogCrash(string context, Exception ex)
+        {
+            try
+            {
+                var logPath = Path.Combine(AppSettings.AppDataDirectory, "crash.log");
+                var entry = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}] {context}\n{ex}\n\n";
+                File.AppendAllText(logPath, entry);
+            }
+            catch
+            {
+                // ignore logging errors
+            }
+        }
+
+        private void DisposeTrayIcon()
+        {
+            try
+            {
+                if (_notifyIcon != null)
+                {
+                    _notifyIcon.Visible = false;
+                    _notifyIcon.ContextMenuStrip?.Dispose();
+                    _notifyIcon.Dispose();
+                    _notifyIcon = null;
+                }
+
+                DisposeCustomTrayIcon();
+                _baseTrayIcon?.Dispose();
+                _baseTrayIcon = null;
+            }
+            catch
+            {
+                // ignore cleanup errors
+            }
         }
 
         private void InitializeTrayIcon()
@@ -391,24 +462,23 @@ namespace DeskShelf
 
         protected override void OnExit(ExitEventArgs e)
         {
-            ShelfStore.Instance.StateChanged -= OnAppStateChanged;
-            ShelfStore.Instance.Dispose();
+            DispatcherUnhandledException -= OnDispatcherUnhandledException;
+            AppDomain.CurrentDomain.UnhandledException -= OnDomainUnhandledException;
 
-            UpdateChecker.Instance.StateChanged -= OnAppStateChanged;
-            UpdateChecker.Instance.BackgroundUpdateDetected -= OnBackgroundUpdateDetected;
-            UpdateChecker.Instance.Dispose();
-
-            if (_notifyIcon != null)
+            if (ShelfStore.HasInstance)
             {
-                _notifyIcon.Visible = false;
-                _notifyIcon.ContextMenuStrip?.Dispose();
-                _notifyIcon.Dispose();
-                _notifyIcon = null;
+                ShelfStore.Instance.StateChanged -= OnAppStateChanged;
+                ShelfStore.Instance.Dispose();
             }
 
-            DisposeCustomTrayIcon();
-            _baseTrayIcon?.Dispose();
-            _baseTrayIcon = null;
+            if (UpdateChecker.HasInstance)
+            {
+                UpdateChecker.Instance.StateChanged -= OnAppStateChanged;
+                UpdateChecker.Instance.BackgroundUpdateDetected -= OnBackgroundUpdateDetected;
+                UpdateChecker.Instance.Dispose();
+            }
+
+            DisposeTrayIcon();
 
             base.OnExit(e);
         }

@@ -80,6 +80,49 @@ jobs:
           -p:InformationalVersion=${{ steps.version.outputs.version }}
           -o dist/win-x64-standalone
 
+      - name: Ensure Inno Setup 6 is available
+        id: inno
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not $iscc) {
+            Write-Host "Installing Inno Setup 6 via Chocolatey..."
+            choco install innosetup -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            Write-Error "ISCC.exe not found after installation."
+            exit 1
+          }
+          Write-Host "Using ISCC: $iscc"
+          "iscc=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build Windows installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          $asmVer = "${{ steps.version.outputs.asm_version }}"
+          New-Item -ItemType Directory -Force -Path "dist/release" | Out-Null
+          & "${{ steps.inno.outputs.iscc }}" `
+            "/DMyAppVersion=$ver" `
+            "/DMyAppAsmVersion=$asmVer" `
+            "/DSourceDir=..\dist\win-x64-standalone" `
+            "/DOutputDir=..\dist\release" `
+            "/DOutputBaseFilename=DeskShelf_${ver}_win-x64_setup" `
+            "installer/DeskShelf.iss"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Inno Setup compilation failed."
+            exit $LASTEXITCODE
+          }
+
       - name: Create release ZIP archives and SHA256SUMS
         shell: pwsh
         run: |
@@ -102,10 +145,13 @@ jobs:
           $zipStandalone = "dist/release/DeskShelf_${ver}_win-x64_standalone.zip"
           Compress-Archive -Path "$stageStandalone/*" -DestinationPath $zipStandalone -Force
 
-          $hashes = Get-ChildItem "dist/release/*.zip" | Sort-Object Name | ForEach-Object {
-            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$h  $($_.Name)"
-          }
+          $hashes = Get-ChildItem "dist/release" -File |
+            Where-Object { $_.Extension -in '.exe', '.zip' } |
+            Sort-Object Name |
+            ForEach-Object {
+              $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$h  $($_.Name)"
+            }
           $hashes | Out-File -FilePath "dist/release/SHA256SUMS.txt" -Encoding ascii
           Get-ChildItem "dist/release" | Format-Table Name, Length
 

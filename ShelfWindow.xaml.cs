@@ -94,6 +94,7 @@ namespace DeskShelf
         public Guid ShelfId { get; }
         public bool IsUserInteracting { get; private set; }
 
+        private ShelfModel? _currentShelf;
         private bool _isProgrammaticUpdate;
         private bool _isSyncingPopup;
         private bool _isUpdatingFromPopup;
@@ -108,11 +109,19 @@ namespace DeskShelf
         public ShelfWindow(Guid shelfId)
         {
             ShelfId = shelfId;
-            InitializeComponent();
+            _isSyncingPopup = true;
+            try
+            {
+                InitializeComponent();
 
-            PopupThemeComboBox.ItemsSource = Enum.GetValues<ShelfThemeColor>()
-                .Select(t => new ThemeComboOption(t, t.GetLabel()))
-                .ToList();
+                PopupThemeComboBox.ItemsSource = Enum.GetValues<ShelfThemeColor>()
+                    .Select(t => new ThemeComboOption(t, t.GetLabel()))
+                    .ToList();
+            }
+            finally
+            {
+                _isSyncingPopup = false;
+            }
 
             SourceInitialized += ShelfWindow_SourceInitialized;
             Loaded += ShelfWindow_Loaded;
@@ -125,15 +134,24 @@ namespace DeskShelf
         {
             Win32Helper.PinToDesktopBottom(this);
             _zOrderHook = Win32Helper.AttachDesktopZOrderHook(this);
-            ApplyVisualStyles();
+            ApplyVisualStyles(_currentShelf);
         }
 
         private void ShelfWindow_Loaded(object? sender, RoutedEventArgs e)
         {
-            var shelf = ShelfStore.Instance.GetShelf(ShelfId);
+            var shelf = _currentShelf ?? ShelfStore.Instance.GetShelf(ShelfId);
             if (shelf != null)
             {
-                ApplyModel(shelf);
+                bool prev = _isProgrammaticUpdate;
+                _isProgrammaticUpdate = true;
+                try
+                {
+                    ApplyModel(shelf);
+                }
+                finally
+                {
+                    _isProgrammaticUpdate = prev;
+                }
             }
         }
 
@@ -169,7 +187,10 @@ namespace DeskShelf
                 ApplyModel(shelf);
                 if (isHidden)
                 {
-                    Hide();
+                    if (IsVisible)
+                    {
+                        Hide();
+                    }
                 }
                 else if (!IsVisible)
                 {
@@ -221,6 +242,8 @@ namespace DeskShelf
 
         private void ApplyModel(ShelfModel shelf)
         {
+            _currentShelf = shelf;
+
             BeginAnimation(LeftProperty, null);
             BeginAnimation(TopProperty, null);
             BeginAnimation(WidthProperty, null);
@@ -283,7 +306,7 @@ namespace DeskShelf
 
         private void ApplyVisualStyles(ShelfModel? shelf = null)
         {
-            shelf ??= ShelfStore.Instance.GetShelf(ShelfId);
+            shelf ??= _currentShelf ?? ShelfStore.Instance.GetShelf(ShelfId);
             if (shelf == null) return;
 
             var baseColor = shelf.ThemeColor.GetColor();
@@ -601,7 +624,7 @@ namespace DeskShelf
 
         private void CommitPopupTitle()
         {
-            if (_isSyncingPopup) return;
+            if (_isSyncingPopup || !IsLoaded) return;
             var trimmed = PopupTitleTextBox.Text.Trim();
             if (string.IsNullOrEmpty(trimmed)) return;
             ShelfStore.Instance.UpdateShelf(ShelfId, s => s.Title = trimmed);
@@ -609,7 +632,7 @@ namespace DeskShelf
 
         private void PopupThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_isSyncingPopup) return;
+            if (_isSyncingPopup || !IsLoaded || !CustomizePopup.IsOpen) return;
             if (PopupThemeComboBox.SelectedItem is ThemeComboOption option)
             {
                 ShelfStore.Instance.UpdateShelf(ShelfId, s => s.ThemeColor = option.Theme);
@@ -618,7 +641,7 @@ namespace DeskShelf
 
         private void PopupOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_isSyncingPopup) return;
+            if (_isSyncingPopup || !IsLoaded || !CustomizePopup.IsOpen) return;
             double val = Math.Round(e.NewValue, 2);
             PopupOpacityValueText.Text = $"{(int)Math.Round(val * 100)}%";
             _isUpdatingFromPopup = true;
@@ -634,7 +657,7 @@ namespace DeskShelf
 
         private void PopupIconSizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_isSyncingPopup) return;
+            if (_isSyncingPopup || !IsLoaded || !CustomizePopup.IsOpen) return;
             double val = Math.Round(e.NewValue);
             PopupIconSizeValueText.Text = $"{(int)val} px";
             _isUpdatingFromPopup = true;
@@ -650,7 +673,7 @@ namespace DeskShelf
 
         private void PopupLockCheckBox_Click(object sender, RoutedEventArgs e)
         {
-            if (_isSyncingPopup) return;
+            if (_isSyncingPopup || !IsLoaded || !CustomizePopup.IsOpen) return;
             bool locked = PopupLockCheckBox.IsChecked == true;
             ShelfStore.Instance.UpdateShelf(ShelfId, s => s.IsLocked = locked);
         }

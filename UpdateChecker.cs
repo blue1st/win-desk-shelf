@@ -204,6 +204,7 @@ namespace DeskShelf
     {
         private static UpdateChecker? _instance;
         public static UpdateChecker Instance => _instance ??= new UpdateChecker();
+        internal static bool HasInstance => _instance != null;
 
         public const string RepositoryOwner = "blue1st";
         public const string RepositoryName = "win-desk-shelf";
