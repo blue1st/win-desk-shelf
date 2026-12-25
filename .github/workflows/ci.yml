@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Build, Test & Package Check (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore DeskShelf.csproj && dotnet restore Tests/DeskShelf.Tests/DeskShelf.Tests.csproj
+
+      - name: Run unit tests
+        run: dotnet test Tests/DeskShelf.Tests/DeskShelf.Tests.csproj -c Release --verbosity normal
+
+      - name: Publish single-file executable (win-x64)
+        run: dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
+
+      - name: Verify build output
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/DeskShelf.exe")) {
+            Write-Error "dist/DeskShelf.exe was not generated."
+            exit 1
+          }
+          Get-Item "dist/DeskShelf.exe" | Format-List Name, Length, VersionInfo

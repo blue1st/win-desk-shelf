@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'App version override (e.g. 0.1.1)'
+        required: false
+        type: string
+
+jobs:
+  build-and-release:
+    name: Build Windows Single-File EXE & Publish Release
+    permissions:
+      contents: write
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF.Substring("refs/tags/".Length)
+            $ver = $tag.Substring(1)
+          } elseif (-not [string]::IsNullOrWhiteSpace("${{ inputs.version }}")) {
+            $ver = "${{ inputs.version }}".TrimStart('v', 'V')
+            $tag = "v$ver"
+          } else {
+            [xml]$csproj = Get-Content "DeskShelf.csproj"
+            $ver = ($csproj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
+            $tag = "v$ver"
+          }
+          $asmVer = ($ver -split '-')[0]
+          if (($asmVer -split '\.').Count -eq 3) { $asmVer = "$asmVer.0" }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "asm_version=$asmVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Resolved version: $ver (assembly: $asmVer, tag: $tag)"
+
+      - name: Run unit tests
+        run: dotnet test Tests/DeskShelf.Tests/DeskShelf.Tests.csproj -c Release
+
+      - name: Publish single-file executable (win-x64)
+        run: >
+          dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true
+          -p:Version=${{ steps.version.outputs.version }}
+          -p:AssemblyVersion=${{ steps.version.outputs.asm_version }}
+          -p:FileVersion=${{ steps.version.outputs.asm_version }}
+          -p:InformationalVersion=${{ steps.version.outputs.version }}
+          -o dist/win-x64
+
+      - name: Create ZIP archive
+        shell: pwsh
+        run: |
+          $stage = "dist/package"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "dist/win-x64/DeskShelf.exe" "$stage/DeskShelf.exe"
+          Copy-Item "README.md" "$stage/README.md"
+          Copy-Item "LICENSE" "$stage/LICENSE"
+          $zipPath = "dist/DeskShelf_${{ steps.version.outputs.version }}_win-x64.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          Get-Item $zipPath
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskShelf-${{ steps.version.outputs.version }}-win-x64
+          path: dist/*.zip
+
+      - name: Attach ZIP to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          ZIP: dist/DeskShelf_${{ steps.version.outputs.version }}_win-x64.zip
+        shell: pwsh
+        run: |
+          gh release view $env:TAG 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $env:ZIP --clobber
+          } else {
+            $argsList = @("release", "create", $env:TAG, $env:ZIP, "--title", "DeskShelf $($env:TAG)", "--generate-notes")
+            if ($env:TAG -like "*-*") {
+              $argsList += "--prerelease"
+            }
+            & gh @argsList
+          }

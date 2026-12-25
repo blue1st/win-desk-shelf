@@ -1,0 +1,436 @@
+<Window x:Class="DeskShelf.ShelfWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:DeskShelf"
+        mc:Ignorable="d"
+        Title="DeskShelf Window"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        MinWidth="220"
+        MinHeight="42"
+        Topmost="False">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- アイテム右クリックメニュー -->
+        <ContextMenu x:Key="ItemContextMenu" Opened="ItemContextMenu_Opened">
+            <MenuItem Header="開く" Click="OnItemOpenClick" FontWeight="SemiBold"/>
+            <MenuItem Header="エクスプローラーで表示" Click="OnItemShowInExplorerClick"/>
+            <MenuItem Header="パスをコピー" Click="OnItemCopyPathClick"/>
+            <Separator/>
+            <MenuItem Header="名前を変更..." Click="OnItemRenameClick"/>
+            <MenuItem Header="シェルフから登録解除" Click="OnItemRemoveClick" Foreground="#FFD32F2F"/>
+        </ContextMenu>
+
+        <Style x:Key="HeaderButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{Binding SecondaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="5,2"/>
+            <Setter Property="MinWidth" Value="24"/>
+            <Setter Property="MinHeight" Value="24"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBorder" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="{Binding ItemHoverBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- カード本体 -->
+    <Border x:Name="CardBorder"
+            CornerRadius="12"
+            BorderThickness="1"
+            BorderBrush="#33FFFFFF"
+            ClipToBounds="True"
+            AllowDrop="True"
+            DragEnter="Shelf_DragEnter"
+            DragOver="Shelf_DragOver"
+            DragLeave="Shelf_DragLeave"
+            Drop="Shelf_Drop"
+            MouseRightButtonUp="CardBorder_MouseRightButtonUp">
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <!-- ヘッダー (42px) -->
+                <RowDefinition Height="42"/>
+                <!-- コンテンツ (伸縮) -->
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- ヘッダーバー -->
+            <Border x:Name="HeaderBorder"
+                    Grid.Row="0"
+                    Background="#18000000"
+                    BorderThickness="0,0,0,1"
+                    BorderBrush="#1AFFFFFF"
+                    MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid Margin="8,0,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 折りたたみボタン -->
+                    <Button x:Name="CollapseButton"
+                            Grid.Column="0"
+                            Style="{StaticResource HeaderButtonStyle}"
+                            ToolTip="折りたたみ / 展開 (ヘッダーをダブルクリックでも切り替え)"
+                            Click="CollapseButton_Click"
+                            Margin="0,0,4,0">
+                        <TextBlock x:Name="CollapseIconText" Text="▾" FontSize="12" FontWeight="Bold"/>
+                    </Button>
+
+                    <!-- タイトル表示 / インライン編集 -->
+                    <Grid Grid.Column="1" VerticalAlignment="Center" Margin="2,0,6,0">
+                        <TextBlock x:Name="TitleTextBlock"
+                                   Text="シェルフ名"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{Binding PrimaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                        <TextBox x:Name="TitleEditBox"
+                                 Text="シェルフ名"
+                                 FontSize="12"
+                                 Foreground="#111111"
+                                 Background="#FFFFFFFF"
+                                 Padding="4,2"
+                                 Visibility="Collapsed"
+                                 LostFocus="TitleEditBox_LostFocus"
+                                 KeyDown="TitleEditBox_KeyDown"/>
+                    </Grid>
+
+                    <!-- アイテム件数バッジ -->
+                    <Border x:Name="CountBadgeBorder"
+                            Grid.Column="2"
+                            Background="{Binding BadgeBackgroundBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                            CornerRadius="8"
+                            Padding="6,1"
+                            VerticalAlignment="Center"
+                            Margin="0,0,4,0">
+                        <TextBlock x:Name="ItemCountText"
+                                   Text="0"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{Binding SecondaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"/>
+                    </Border>
+
+                    <!-- 追加 (+) ボタン -->
+                    <Button x:Name="AddButton"
+                            Grid.Column="3"
+                            Style="{StaticResource HeaderButtonStyle}"
+                            ToolTip="ファイル・フォルダを追加"
+                            Click="AddButton_Click"
+                            Margin="1,0">
+                        <TextBlock Text="＋" FontSize="12" FontWeight="SemiBold"/>
+                    </Button>
+
+                    <!-- ロックトグルボタン -->
+                    <Button x:Name="LockButton"
+                            Grid.Column="4"
+                            Style="{StaticResource HeaderButtonStyle}"
+                            ToolTip="シェルフの位置・サイズをロック / 解除"
+                            Click="LockButton_Click"
+                            Margin="1,0">
+                        <TextBlock x:Name="LockIconText" Text="🔓" FontSize="11"/>
+                    </Button>
+
+                    <!-- カスタマイズ ポップオーバーボタン -->
+                    <Button x:Name="CustomizeButton"
+                            Grid.Column="5"
+                            Style="{StaticResource HeaderButtonStyle}"
+                            ToolTip="シェルフのデザイン・設定"
+                            Click="CustomizeButton_Click"
+                            Margin="1,0">
+                        <TextBlock Text="⚙" FontSize="13"/>
+                    </Button>
+
+                    <!-- カスタマイズ ポップオーバー -->
+                    <Popup x:Name="CustomizePopup"
+                           PlacementTarget="{Binding ElementName=CustomizeButton}"
+                           Placement="Bottom"
+                           HorizontalOffset="-220"
+                           VerticalOffset="6"
+                           StaysOpen="False"
+                           AllowsTransparency="True"
+                           PopupAnimation="Fade">
+                        <Border Background="#F820242C"
+                                BorderBrush="#44FFFFFF"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14"
+                                Width="264">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBlock Text="シェルフのカスタマイズ"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="#FFFFFFFF"
+                                           Margin="0,0,0,10"/>
+
+                                <!-- タイトル -->
+                                <TextBlock Text="タイトル" FontSize="11" Foreground="#AAFFFFFF" Margin="0,0,0,3"/>
+                                <TextBox x:Name="PopupTitleTextBox"
+                                         FontSize="12"
+                                         Padding="6,4"
+                                         Margin="0,0,0,10"
+                                         LostFocus="PopupTitleTextBox_LostFocus"
+                                         KeyDown="PopupTitleTextBox_KeyDown"/>
+
+                                <!-- テーマカラー -->
+                                <TextBlock Text="テーマカラー" FontSize="11" Foreground="#AAFFFFFF" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="PopupThemeComboBox"
+                                          Margin="0,0,0,10"
+                                          SelectionChanged="PopupThemeComboBox_SelectionChanged"/>
+
+                                <!-- 背景の不透明度 -->
+                                <Grid Margin="0,0,0,2">
+                                    <TextBlock Text="背景の不透明度" FontSize="11" Foreground="#AAFFFFFF"/>
+                                    <TextBlock x:Name="PopupOpacityValueText" Text="72%" FontSize="11" Foreground="#CCFFFFFF" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Slider x:Name="PopupOpacitySlider"
+                                        Minimum="0.15"
+                                        Maximum="0.95"
+                                        SmallChange="0.05"
+                                        LargeChange="0.1"
+                                        Margin="0,0,0,10"
+                                        ValueChanged="PopupOpacitySlider_ValueChanged"/>
+
+                                <!-- アイコンサイズ -->
+                                <Grid Margin="0,0,0,2">
+                                    <TextBlock Text="アイコンサイズ" FontSize="11" Foreground="#AAFFFFFF"/>
+                                    <TextBlock x:Name="PopupIconSizeValueText" Text="48 px" FontSize="11" Foreground="#CCFFFFFF" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Slider x:Name="PopupIconSizeSlider"
+                                        Minimum="32"
+                                        Maximum="72"
+                                        TickFrequency="4"
+                                        IsSnapToTickEnabled="True"
+                                        Margin="0,0,0,10"
+                                        ValueChanged="PopupIconSizeSlider_ValueChanged"/>
+
+                                <!-- ロック切り替え -->
+                                <CheckBox x:Name="PopupLockCheckBox"
+                                          Content="位置・サイズを固定（ロック）"
+                                          Foreground="#EEFFFFFF"
+                                          FontSize="12"
+                                          Margin="0,0,0,12"
+                                          Click="PopupLockCheckBox_Click"/>
+
+                                <Separator Background="#2AFFFFFF" Margin="0,0,0,10"/>
+
+                                <Grid>
+                                    <Button Content="このシェルフを削除"
+                                            Foreground="#FFFF6B6B"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Cursor="Hand"
+                                            HorizontalAlignment="Left"
+                                            Padding="4,4"
+                                            Click="PopupDeleteButton_Click"/>
+                                    <Button Content="閉じる"
+                                            HorizontalAlignment="Right"
+                                            Padding="12,4"
+                                            Click="PopupCloseButton_Click"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </Grid>
+            </Border>
+
+            <!-- コンテンツエリア (スクロール & アイコン一覧) -->
+            <Grid Grid.Row="1"
+                  x:Name="ContentAreaGrid"
+                  Background="Transparent">
+
+                <!-- 空っぽの時の案内ガイド -->
+                <Border x:Name="EmptyGuideBorder"
+                        Margin="14"
+                        BorderThickness="1.2"
+                        BorderBrush="{Binding BadgeBackgroundBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                        CornerRadius="8"
+                        Visibility="Collapsed">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8">
+                        <TextBlock Text="📥" FontSize="26" HorizontalAlignment="Center" Opacity="0.7"/>
+                        <TextBlock Text="ここにファイル・フォルダ・アプリをドロップ"
+                                   FontSize="11.5"
+                                   Foreground="{Binding SecondaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                   Margin="0,6,0,10"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   HorizontalAlignment="Center"/>
+                        <Button Content="選択して追加..."
+                                Padding="10,4"
+                                FontSize="11"
+                                Cursor="Hand"
+                                HorizontalAlignment="Center"
+                                Click="EmptyAddButton_Click"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- アイテム一覧 (WrapPanel / スクロール) -->
+                <ScrollViewer x:Name="ItemsScrollViewer"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="8">
+                    <ItemsControl x:Name="ItemsListControl">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="{Binding ItemCellWidth, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                        MinHeight="{Binding ItemCellHeight, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                        Margin="3"
+                                        Padding="4,6"
+                                        CornerRadius="8"
+                                        Background="Transparent"
+                                        Cursor="Hand"
+                                        MouseLeftButtonDown="Item_MouseLeftButtonDown"
+                                        ContextMenu="{StaticResource ItemContextMenu}"
+                                        Tag="{Binding}"
+                                        ToolTip="{Binding ToolTipText}">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="{Binding ItemHoverBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+
+                                    <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center">
+                                        <Grid HorizontalAlignment="Center" Margin="0,0,0,5">
+                                            <Image Source="{Binding CachedIcon}"
+                                                   Width="{Binding ItemIconSize, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                                   Height="{Binding ItemIconSize, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                                   Opacity="{Binding IconOpacity}"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <TextBlock Text="⚠"
+                                                       FontSize="13"
+                                                       Foreground="#FFFFD54F"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Top"
+                                                       Margin="0,-2,-4,0"
+                                                       Visibility="{Binding IsMissing, Converter={StaticResource BoolToVis}}"/>
+                                        </Grid>
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   FontSize="11"
+                                                   Foreground="{Binding PrimaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                                   TextAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxHeight="30"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- リサイズハンドル群 (右辺 / 下辺 / 左下 / 右下) -->
+                <Grid x:Name="ResizeHandlesGrid">
+                    <!-- 右辺 -->
+                    <Thumb x:Name="RightResizeThumb"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Stretch"
+                           Width="6"
+                           Margin="0,12,0,16"
+                           Cursor="SizeWE"
+                           DragStarted="ResizeThumb_DragStarted"
+                           DragDelta="RightResizeThumb_DragDelta"
+                           DragCompleted="ResizeThumb_DragCompleted">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border Background="Transparent"/>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+
+                    <!-- 下辺 -->
+                    <Thumb x:Name="BottomResizeThumb"
+                           HorizontalAlignment="Stretch"
+                           VerticalAlignment="Bottom"
+                           Height="6"
+                           Margin="16,0,16,0"
+                           Cursor="SizeNS"
+                           DragStarted="ResizeThumb_DragStarted"
+                           DragDelta="BottomResizeThumb_DragDelta"
+                           DragCompleted="ResizeThumb_DragCompleted">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border Background="Transparent"/>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+
+                    <!-- 左下隅 -->
+                    <Thumb x:Name="BottomLeftResizeThumb"
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Bottom"
+                           Width="14"
+                           Height="14"
+                           Cursor="SizeNESW"
+                           DragStarted="ResizeThumb_DragStarted"
+                           DragDelta="BottomLeftResizeThumb_DragDelta"
+                           DragCompleted="ResizeThumb_DragCompleted">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border Background="Transparent"/>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+
+                    <!-- 右下隅 (グリップ表示あり) -->
+                    <Thumb x:Name="BottomRightResizeThumb"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Bottom"
+                           Width="18"
+                           Height="18"
+                           Cursor="SizeNWSE"
+                           DragStarted="ResizeThumb_DragStarted"
+                           DragDelta="BottomRightResizeThumb_DragDelta"
+                           DragCompleted="ResizeThumb_DragCompleted">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Canvas Width="16" Height="16" Background="Transparent">
+                                    <Line X1="14" Y1="4" X2="4" Y2="14" Stroke="{Binding SecondaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}" StrokeThickness="1.2" Opacity="0.65"/>
+                                    <Line X1="14" Y1="8" X2="8" Y2="14" Stroke="{Binding SecondaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}" StrokeThickness="1.2" Opacity="0.65"/>
+                                    <Line X1="14" Y1="12" X2="12" Y2="14" Stroke="{Binding SecondaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}" StrokeThickness="1.2" Opacity="0.65"/>
+                                </Canvas>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
