@@ -7,19 +7,24 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'App version override (e.g. 0.1.1)'
+        description: 'App version override (defaults to package.json version)'
         required: false
         type: string
 
 jobs:
   build-and-release:
-    name: Build Windows Single-File EXE & Publish Release
+    name: Build Windows Release Packages & Publish
     permissions:
       contents: write
     runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
@@ -37,21 +42,24 @@ jobs:
             $ver = "${{ inputs.version }}".TrimStart('v', 'V')
             $tag = "v$ver"
           } else {
-            [xml]$csproj = Get-Content "DeskShelf.csproj"
-            $ver = ($csproj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
+            $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+            $ver = $pkg.version
             $tag = "v$ver"
           }
-          $asmVer = ($ver -split '-')[0]
+          $asmVer = ($ver -split '[-+]')[0]
           if (($asmVer -split '\.').Count -eq 3) { $asmVer = "$asmVer.0" }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "asm_version=$asmVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Resolved version: $ver (assembly: $asmVer, tag: $tag)"
 
-      - name: Run unit tests
-        run: dotnet test Tests/DeskShelf.Tests/DeskShelf.Tests.csproj -c Release
+      - name: Sync version into DeskShelf.csproj
+        run: node scripts/sync-version.mjs "${{ steps.version.outputs.version }}"
 
-      - name: Publish single-file executable (win-x64)
+      - name: Run unit tests
+        run: dotnet test Tests/DeskShelf.Tests/DeskShelf.Tests.csproj -c Release --verbosity normal
+
+      - name: Publish framework-dependent single-file executable (win-x64)
         run: >
           dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained false
           -p:PublishSingleFile=true
@@ -61,37 +69,67 @@ jobs:
           -p:InformationalVersion=${{ steps.version.outputs.version }}
           -o dist/win-x64
 
-      - name: Create ZIP archive
+      - name: Publish self-contained single-file executable (win-x64)
+        run: >
+          dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=${{ steps.version.outputs.version }}
+          -p:AssemblyVersion=${{ steps.version.outputs.asm_version }}
+          -p:FileVersion=${{ steps.version.outputs.asm_version }}
+          -p:InformationalVersion=${{ steps.version.outputs.version }}
+          -o dist/win-x64-standalone
+
+      - name: Create release ZIP archives and SHA256SUMS
         shell: pwsh
         run: |
-          $stage = "dist/package"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "dist/win-x64/DeskShelf.exe" "$stage/DeskShelf.exe"
-          Copy-Item "README.md" "$stage/README.md"
-          Copy-Item "LICENSE" "$stage/LICENSE"
-          $zipPath = "dist/DeskShelf_${{ steps.version.outputs.version }}_win-x64.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
-          Get-Item $zipPath
+          $ver = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path "dist/release" | Out-Null
 
-      - name: Upload release artifact
+          $stageLight = "dist/stage-light"
+          New-Item -ItemType Directory -Force -Path $stageLight | Out-Null
+          Copy-Item "dist/win-x64/DeskShelf.exe" "$stageLight/DeskShelf.exe"
+          Copy-Item "README.md" "$stageLight/README.md"
+          Copy-Item "LICENSE" "$stageLight/LICENSE"
+          $zipLight = "dist/release/DeskShelf_${ver}_win-x64.zip"
+          Compress-Archive -Path "$stageLight/*" -DestinationPath $zipLight -Force
+
+          $stageStandalone = "dist/stage-standalone"
+          New-Item -ItemType Directory -Force -Path $stageStandalone | Out-Null
+          Copy-Item "dist/win-x64-standalone/DeskShelf.exe" "$stageStandalone/DeskShelf.exe"
+          Copy-Item "README.md" "$stageStandalone/README.md"
+          Copy-Item "LICENSE" "$stageStandalone/LICENSE"
+          $zipStandalone = "dist/release/DeskShelf_${ver}_win-x64_standalone.zip"
+          Compress-Archive -Path "$stageStandalone/*" -DestinationPath $zipStandalone -Force
+
+          $hashes = Get-ChildItem "dist/release/*.zip" | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          $hashes | Out-File -FilePath "dist/release/SHA256SUMS.txt" -Encoding ascii
+          Get-ChildItem "dist/release" | Format-Table Name, Length
+
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: DeskShelf-${{ steps.version.outputs.version }}-win-x64
-          path: dist/*.zip
+          path: dist/release/*
 
-      - name: Attach ZIP to GitHub Release
+      - name: Attach packages to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
-          ZIP: dist/DeskShelf_${{ steps.version.outputs.version }}_win-x64.zip
         shell: pwsh
         run: |
+          $assets = @(Get-ChildItem "dist/release/*" | ForEach-Object { $_.FullName })
           gh release view $env:TAG 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG $env:ZIP --clobber
+            Write-Host "Release $($env:TAG) already exists; uploading assets..."
+            gh release upload $env:TAG @assets --clobber
           } else {
-            $argsList = @("release", "create", $env:TAG, $env:ZIP, "--title", "DeskShelf $($env:TAG)", "--generate-notes")
+            Write-Host "Creating release $($env:TAG)..."
+            $argsList = @("release", "create", $env:TAG) + $assets + @("--title", "DeskShelf $($env:TAG)", "--generate-notes")
             if ($env:TAG -like "*-*") {
               $argsList += "--prerelease"
             }

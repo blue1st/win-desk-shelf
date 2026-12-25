@@ -1,8 +1,14 @@
+# .NET build artifacts
 bin/
 obj/
 dist/
+TestResults/
+
+# Node.js (release-it tooling)
+node_modules/
+
+# IDE / OS metadata
 .vs/
 *.user
 *.suo
 .DS_Store
-TestResults/

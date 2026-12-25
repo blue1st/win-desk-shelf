@@ -9,6 +9,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/blue1st/win-desk-shelf/releases"><img src="https://img.shields.io/github/v/release/blue1st/win-desk-shelf?style=flat-square&color=6366f1" alt="Release"></a>
+  <a href="https://github.com/blue1st/win-desk-shelf/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/blue1st/win-desk-shelf/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey.svg?style=flat-square" alt="Platform">
   <img src="https://img.shields.io/badge/.NET-8.0%20WPF-purple.svg?style=flat-square" alt="DotNet">
@@ -55,34 +57,21 @@
 
 ---
 
-## 💻 動作環境
+## 🚀 ダウンロード・インストール (Installation)
 
-- **OS**: Windows 10 (バージョン 1809 以降) / Windows 11
-- **ランタイム**: .NET 8.0 Desktop Runtime（または .NET 8 SDK）
+[GitHub Releases](https://github.com/blue1st/win-desk-shelf/releases) から以下のいずれかの ZIP をダウンロードして解凍し、`DeskShelf.exe` を起動してください（インストーラー不要）。
+
+| パッケージ | 説明 |
+| :--- | :--- |
+| `DeskShelf_<version>_win-x64.zip` | 軽量版（.NET 8.0 Desktop Runtime がインストール済みの Windows 向け） |
+| `DeskShelf_<version>_win-x64_standalone.zip` | ランタイム同梱版（.NET 未導入の Windows 10/11 でもそのまま起動可能） |
 
 ---
 
-## 🚀 ビルド・テスト・実行方法
+## 💻 動作環境
 
-### 1. すぐに実行する場合（開発用）
-
-```cmd
-dotnet run
-```
-または `run.bat` をダブルクリックします。
-
-### 2. ユニットテストの実行
-
-```cmd
-dotnet test Tests\DeskShelf.Tests\DeskShelf.Tests.csproj -c Release
-```
-
-### 3. 単一実行ファイル（`DeskShelf.exe`）を生成する場合
-
-```cmd
-dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o ./dist
-```
-または `build.bat` をダブルクリックすると、テスト実行後に `./dist/DeskShelf.exe` が生成されます。
+- **OS**: Windows 10 (バージョン 1809 以降) / Windows 11 (x64)
+- **ランタイム**: `.NET 8.0 Desktop Runtime`（ランタイム同梱版を使用する場合は不要）
 
 ---
 
@@ -101,10 +90,70 @@ dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained false -p:
 
 ---
 
+## 🛠️ 開発・ビルド手順 (Development & Build)
+
+### 前提条件 (Prerequisites)
+
+- Windows 10 / 11 + [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- Node.js（`release-it` によるリリース作業を行う場合のみ）
+
+### ローカル実行・テスト・ビルド
+
+```cmd
+:: デバッグ実行（または run.bat）
+dotnet run
+
+:: ユニットテスト実行
+dotnet test Tests\DeskShelf.Tests\DeskShelf.Tests.csproj -c Release
+
+:: 単一実行ファイル（dist\DeskShelf.exe）のビルド（または build.bat）
+dotnet publish DeskShelf.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o ./dist
+```
+
+---
+
+## 🚢 リリース & CI/CD 構成 (Release & CI/CD)
+
+### CI（`.github/workflows/ci.yml`）
+
+`main` / `master` への push および Pull Request 時に `windows-latest` ランナーで以下を自動検証します。
+
+- `package.json` と `DeskShelf.csproj` のバージョン同期チェック（`node scripts/sync-version.mjs --check`）
+- xUnit ユニットテスト（`dotnet test`）
+- 単一実行ファイル（`dist/DeskShelf.exe`）のリリースビルド検証
+
+### リリースフロー（`release-it` + `.github/workflows/release.yml`）
+
+mac 版（`mac-desk-shelf`）と同じ `release-it` ワークフローを採用しています。
+
+1. 初回のみツールをインストールします：
+   ```bash
+   npm install
+   ```
+2. `release-it` を実行してバージョン更新・`DeskShelf.csproj` への自動同期・タグ作成・GitHub Release 作成を行います：
+   ```bash
+   # 通常リリース
+   npm run release
+
+   # プレリリース（beta）
+   npm run release:beta
+   ```
+3. `v*` タグの push をトリガーに GitHub Actions の `Release` ワークフローが自動起動します：
+   - ユニットテスト実行後、軽量版 ZIP（`DeskShelf_<version>_win-x64.zip`）・ランタイム同梱版 ZIP（`DeskShelf_<version>_win-x64_standalone.zip`）・`SHA256SUMS.txt` を自動ビルドし、GitHub Release のアセットとして添付します。
+
+---
+
 ## 📂 プロジェクト構成
 
 ```text
-win-icon-fix/
+win-desk-shelf/
+├── .github/workflows/
+│   ├── ci.yml                   # Windows CI（バージョン整合・テスト・ビルド検証）
+│   └── release.yml              # タグ push による自動ビルド & GitHub Release 添付
+├── .release-it.json             # release-it バージョン管理設定
+├── package.json                 # リリーススクリプト定義
+├── scripts/
+│   └── sync-version.mjs         # package.json <-> DeskShelf.csproj バージョン同期スクリプト
 ├── DeskShelf.csproj             # .NET 8 WPF プロジェクト定義
 ├── app.manifest                 # PerMonitorV2 高 DPI 対応マニフェスト
 ├── Assets/
@@ -120,7 +169,6 @@ win-icon-fix/
 ├── Win32Helper.cs               # Win32 API (Z-order Hook, Acrylic, DisplayConfig, Icon, Registry)
 ├── App.xaml / .cs               # システムトレイ常駐・通知・メニュー管理
 ├── Tests/DeskShelf.Tests/       # xUnit ユニットテスト群
-├── .github/workflows/           # Windows CI / Release ワークフロー
 ├── build.bat / run.bat          # ローカルビルド・起動スクリプト
 ├── LICENSE                      # MIT License
 └── README.md

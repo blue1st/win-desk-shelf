@@ -1,0 +1,20 @@
+{
+  "name": "win-desk-shelf",
+  "private": true,
+  "version": "0.1.1",
+  "description": "Windows desktop shelf application for organizing icons, files, folders, and apps",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/blue1st/win-desk-shelf.git"
+  },
+  "scripts": {
+    "sync-version": "node scripts/sync-version.mjs",
+    "check-version": "node scripts/sync-version.mjs --check",
+    "release": "release-it",
+    "release:beta": "release-it --preRelease=beta"
+  },
+  "devDependencies": {
+    "release-it": "^21.2.0"
+  }
+}

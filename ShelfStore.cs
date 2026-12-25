@@ -763,7 +763,7 @@ namespace DeskShelf
             {
                 if (AllShelvesHidden)
                 {
-                    win.UpdateFromModel(shelf, hidden: true);
+                    win.UpdateFromModel(shelf, isHidden: true);
                 }
                 else
                 {

@@ -19,6 +19,8 @@
     <Description>Windows desktop shelf application for organizing icons, files, folders, and apps</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
+    <!-- WPF+WinForms hybrid keeps PerMonitorV2 in app.manifest for WPF -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
