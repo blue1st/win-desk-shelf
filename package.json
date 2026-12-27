@@ -1,7 +1,7 @@
 {
   "name": "win-desk-shelf",
   "private": true,
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Windows desktop shelf application for organizing icons, files, folders, and apps",
   "license": "MIT",
   "repository": {
