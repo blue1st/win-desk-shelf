@@ -10,6 +10,7 @@
         AllowsTransparency="True"
         Background="Transparent"
         ShowInTaskbar="False"
+        ShowActivated="False"
         ResizeMode="NoResize"
         MinWidth="220"
         MinHeight="42"
@@ -102,8 +103,8 @@
                         <TextBlock x:Name="CollapseIconText" Text="▾" FontSize="12" FontWeight="Bold"/>
                     </Button>
 
-                    <!-- タイトル表示 / インライン編集 -->
-                    <Grid Grid.Column="1" VerticalAlignment="Center" Margin="2,0,6,0">
+                    <!-- タイトル表示 -->
+                    <Grid x:Name="TitleContainerGrid" Grid.Column="1" VerticalAlignment="Center" Margin="2,0,6,0">
                         <TextBlock x:Name="TitleTextBlock"
                                    Text="シェルフ名"
                                    FontSize="13"
@@ -111,15 +112,6 @@
                                    Foreground="{Binding PrimaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
                                    TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center"/>
-                        <TextBox x:Name="TitleEditBox"
-                                 Text="シェルフ名"
-                                 FontSize="12"
-                                 Foreground="#111111"
-                                 Background="#FFFFFFFF"
-                                 Padding="4,2"
-                                 Visibility="Collapsed"
-                                 LostFocus="TitleEditBox_LostFocus"
-                                 KeyDown="TitleEditBox_KeyDown"/>
                     </Grid>
 
                     <!-- アイテム件数バッジ -->
@@ -166,100 +158,6 @@
                             Margin="1,0">
                         <TextBlock Text="⚙" FontSize="13"/>
                     </Button>
-
-                    <!-- カスタマイズ ポップオーバー -->
-                    <Popup x:Name="CustomizePopup"
-                           PlacementTarget="{Binding ElementName=CustomizeButton}"
-                           Placement="Bottom"
-                           HorizontalOffset="-220"
-                           VerticalOffset="6"
-                           StaysOpen="False"
-                           AllowsTransparency="True"
-                           PopupAnimation="Fade">
-                        <Border Background="#F820242C"
-                                BorderBrush="#44FFFFFF"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                Padding="14"
-                                Width="264">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
-                            </Border.Effect>
-                            <StackPanel>
-                                <TextBlock Text="シェルフのカスタマイズ"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           Foreground="#FFFFFFFF"
-                                           Margin="0,0,0,10"/>
-
-                                <!-- タイトル -->
-                                <TextBlock Text="タイトル" FontSize="11" Foreground="#AAFFFFFF" Margin="0,0,0,3"/>
-                                <TextBox x:Name="PopupTitleTextBox"
-                                         FontSize="12"
-                                         Padding="6,4"
-                                         Margin="0,0,0,10"
-                                         LostFocus="PopupTitleTextBox_LostFocus"
-                                         KeyDown="PopupTitleTextBox_KeyDown"/>
-
-                                <!-- テーマカラー -->
-                                <TextBlock Text="テーマカラー" FontSize="11" Foreground="#AAFFFFFF" Margin="0,0,0,3"/>
-                                <ComboBox x:Name="PopupThemeComboBox"
-                                          Margin="0,0,0,10"
-                                          SelectionChanged="PopupThemeComboBox_SelectionChanged"/>
-
-                                <!-- 背景の不透明度 -->
-                                <Grid Margin="0,0,0,2">
-                                    <TextBlock Text="背景の不透明度" FontSize="11" Foreground="#AAFFFFFF"/>
-                                    <TextBlock x:Name="PopupOpacityValueText" Text="72%" FontSize="11" Foreground="#CCFFFFFF" HorizontalAlignment="Right"/>
-                                </Grid>
-                                <Slider x:Name="PopupOpacitySlider"
-                                        Minimum="0.15"
-                                        Maximum="0.95"
-                                        SmallChange="0.05"
-                                        LargeChange="0.1"
-                                        Margin="0,0,0,10"
-                                        ValueChanged="PopupOpacitySlider_ValueChanged"/>
-
-                                <!-- アイコンサイズ -->
-                                <Grid Margin="0,0,0,2">
-                                    <TextBlock Text="アイコンサイズ" FontSize="11" Foreground="#AAFFFFFF"/>
-                                    <TextBlock x:Name="PopupIconSizeValueText" Text="48 px" FontSize="11" Foreground="#CCFFFFFF" HorizontalAlignment="Right"/>
-                                </Grid>
-                                <Slider x:Name="PopupIconSizeSlider"
-                                        Minimum="32"
-                                        Maximum="72"
-                                        TickFrequency="4"
-                                        IsSnapToTickEnabled="True"
-                                        Margin="0,0,0,10"
-                                        ValueChanged="PopupIconSizeSlider_ValueChanged"/>
-
-                                <!-- ロック切り替え -->
-                                <CheckBox x:Name="PopupLockCheckBox"
-                                          Content="位置・サイズを固定（ロック）"
-                                          Foreground="#EEFFFFFF"
-                                          FontSize="12"
-                                          Margin="0,0,0,12"
-                                          Click="PopupLockCheckBox_Click"/>
-
-                                <Separator Background="#2AFFFFFF" Margin="0,0,0,10"/>
-
-                                <Grid>
-                                    <Button Content="このシェルフを削除"
-                                            Foreground="#FFFF6B6B"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Cursor="Hand"
-                                            HorizontalAlignment="Left"
-                                            Padding="4,4"
-                                            Click="PopupDeleteButton_Click"/>
-                                    <Button Content="閉じる"
-                                            HorizontalAlignment="Right"
-                                            Padding="12,4"
-                                            Click="PopupCloseButton_Click"/>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-                    </Popup>
                 </Grid>
             </Border>
 

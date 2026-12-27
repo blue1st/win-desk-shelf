@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using MediaBrush = System.Windows.Media.Brush;
 using MediaColor = System.Windows.Media.Color;
@@ -16,7 +17,6 @@ using WpfDataFormats = System.Windows.DataFormats;
 using WpfDragDropEffects = System.Windows.DragDropEffects;
 using WpfDragEventArgs = System.Windows.DragEventArgs;
 using WpfHorizontalAlignment = System.Windows.HorizontalAlignment;
-using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 using WpfMessageBox = System.Windows.MessageBox;
 using WpfTextBox = System.Windows.Controls.TextBox;
 
@@ -96,32 +96,17 @@ namespace DeskShelf
 
         private ShelfModel? _currentShelf;
         private bool _isProgrammaticUpdate;
-        private bool _isSyncingPopup;
         private bool _isUpdatingFromPopup;
         private bool _isDropTargeted;
         private HwndSourceHook? _zOrderHook;
-
-        private sealed record ThemeComboOption(ShelfThemeColor Theme, string Label)
-        {
-            public override string ToString() => Label;
-        }
+        private ShelfCustomizeWindow? _customizeWindow;
+        private InlineTitleEditWindow? _inlineTitleEditWindow;
+        private DateTimeOffset _lastCustomizeClosedUtc = DateTimeOffset.MinValue;
 
         public ShelfWindow(Guid shelfId)
         {
             ShelfId = shelfId;
-            _isSyncingPopup = true;
-            try
-            {
-                InitializeComponent();
-
-                PopupThemeComboBox.ItemsSource = Enum.GetValues<ShelfThemeColor>()
-                    .Select(t => new ThemeComboOption(t, t.GetLabel()))
-                    .ToList();
-            }
-            finally
-            {
-                _isSyncingPopup = false;
-            }
+            InitializeComponent();
 
             SourceInitialized += ShelfWindow_SourceInitialized;
             Loaded += ShelfWindow_Loaded;
@@ -157,6 +142,11 @@ namespace DeskShelf
 
         private void ShelfWindow_Closed(object? sender, EventArgs e)
         {
+            _customizeWindow?.SafeClose();
+            _customizeWindow = null;
+            _inlineTitleEditWindow?.DismissWithoutCommit();
+            _inlineTitleEditWindow = null;
+
             Win32Helper.DetachDesktopZOrderHook(this, _zOrderHook);
             _zOrderHook = null;
         }
@@ -255,10 +245,6 @@ namespace DeskShelf
             Height = Math.Max(DisplayLayoutResolver.CollapsedBarHeight, shelf.Frame.Height);
 
             TitleTextBlock.Text = shelf.Title;
-            if (TitleEditBox.Visibility != Visibility.Visible)
-            {
-                TitleEditBox.Text = shelf.Title;
-            }
 
             ItemCountText.Text = shelf.Items.Count.ToString();
 
@@ -298,9 +284,9 @@ namespace DeskShelf
 
             ContentAreaGrid.Visibility = shelf.IsCollapsed ? Visibility.Collapsed : Visibility.Visible;
 
-            if (CustomizePopup.IsOpen && !_isUpdatingFromPopup)
+            if (_customizeWindow != null && !_isUpdatingFromPopup)
             {
-                SyncCustomizePopup(shelf);
+                _customizeWindow.SyncFromModel(shelf);
             }
         }
 
@@ -414,7 +400,7 @@ namespace DeskShelf
 
         private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (TitleEditBox.Visibility == Visibility.Visible) return;
+            if (_inlineTitleEditWindow != null) return;
 
             if (e.ClickCount == 2)
             {
@@ -490,48 +476,45 @@ namespace DeskShelf
 
         private void BeginTitleInlineEdit()
         {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, OpenInlineTitleEditor);
+        }
+
+        private void OpenInlineTitleEditor()
+        {
             var shelf = ShelfStore.Instance.GetShelf(ShelfId);
-            if (shelf == null) return;
+            if (shelf == null || !IsVisible) return;
 
-            TitleEditBox.Text = shelf.Title;
-            TitleTextBlock.Visibility = Visibility.Collapsed;
-            TitleEditBox.Visibility = Visibility.Visible;
-            TitleEditBox.Focus();
-            TitleEditBox.SelectAll();
-        }
+            _customizeWindow?.SafeClose();
+            _inlineTitleEditWindow?.DismissWithoutCommit();
 
-        private void TitleEditBox_LostFocus(object sender, RoutedEventArgs e)
-        {
-            FinishTitleEdit();
-        }
+            var anchorRect = Win32Helper.GetElementScreenRectInDips(TitleContainerGrid, this);
+            TitleTextBlock.Visibility = Visibility.Hidden;
 
-        private void TitleEditBox_KeyDown(object sender, WpfKeyEventArgs e)
-        {
-            if (e.Key == Key.Enter)
+            var editor = new InlineTitleEditWindow(
+                initialTitle: shelf.Title,
+                isLightTheme: shelf.ThemeColor.IsLight(),
+                anchorRect: anchorRect,
+                onCommit: newTitle =>
+                {
+                    TitleTextBlock.Visibility = Visibility.Visible;
+                    ShelfStore.Instance.UpdateShelf(ShelfId, s => s.Title = newTitle);
+                },
+                onCancel: () =>
+                {
+                    TitleTextBlock.Visibility = Visibility.Visible;
+                });
+
+            editor.Closed += (_, _) =>
             {
-                FinishTitleEdit();
-                e.Handled = true;
-            }
-            else if (e.Key == Key.Escape)
-            {
-                var shelf = ShelfStore.Instance.GetShelf(ShelfId);
-                TitleEditBox.Text = shelf?.Title ?? string.Empty;
-                TitleEditBox.Visibility = Visibility.Collapsed;
+                if (ReferenceEquals(_inlineTitleEditWindow, editor))
+                {
+                    _inlineTitleEditWindow = null;
+                }
                 TitleTextBlock.Visibility = Visibility.Visible;
-                e.Handled = true;
-            }
-        }
+            };
 
-        private void FinishTitleEdit()
-        {
-            if (TitleEditBox.Visibility != Visibility.Visible) return;
-
-            var newTitle = TitleEditBox.Text.Trim();
-            if (string.IsNullOrEmpty(newTitle)) newTitle = "シェルフ";
-
-            TitleEditBox.Visibility = Visibility.Collapsed;
-            TitleTextBlock.Visibility = Visibility.Visible;
-            ShelfStore.Instance.UpdateShelf(ShelfId, s => s.Title = newTitle);
+            _inlineTitleEditWindow = editor;
+            editor.Show();
         }
 
         #endregion
@@ -569,125 +552,49 @@ namespace DeskShelf
 
         private void CustomizeButton_Click(object sender, RoutedEventArgs e)
         {
+            OpenOrToggleCustomizeWindow(allowToggleClose: true);
+        }
+
+        private void OpenOrToggleCustomizeWindow(bool allowToggleClose)
+        {
             var shelf = ShelfStore.Instance.GetShelf(ShelfId);
             if (shelf == null) return;
 
-            if (CustomizePopup.IsOpen)
+            if (_customizeWindow != null)
             {
-                CustomizePopup.IsOpen = false;
+                _customizeWindow.SafeClose();
                 return;
             }
 
-            SyncCustomizePopup(shelf);
-            CustomizePopup.IsOpen = true;
-        }
-
-        private void SyncCustomizePopup(ShelfModel shelf)
-        {
-            _isSyncingPopup = true;
-            try
+            if (allowToggleClose && (DateTimeOffset.UtcNow - _lastCustomizeClosedUtc).TotalMilliseconds < 280)
             {
-                PopupTitleTextBox.Text = shelf.Title;
+                return;
+            }
 
-                if (PopupThemeComboBox.ItemsSource is IEnumerable<ThemeComboOption> options)
+            _inlineTitleEditWindow?.DismissWithoutCommit();
+
+            var anchorRect = Win32Helper.GetElementScreenRectInDips(CustomizeButton, this);
+            var workArea = Win32Helper.GetWorkAreaForDipsPoint(anchorRect.MidX, anchorRect.MidY, this);
+
+            var window = new ShelfCustomizeWindow(
+                shelfId: ShelfId,
+                shelf: shelf,
+                anchorRect: anchorRect,
+                workArea: workArea,
+                onDeleteRequested: ConfirmDeleteShelf,
+                onUpdatingLiveVisualsChanged: updating => _isUpdatingFromPopup = updating);
+
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_customizeWindow, window))
                 {
-                    PopupThemeComboBox.SelectedItem = options.FirstOrDefault(o => o.Theme == shelf.ThemeColor);
+                    _customizeWindow = null;
+                    _lastCustomizeClosedUtc = DateTimeOffset.UtcNow;
                 }
+            };
 
-                PopupOpacitySlider.Value = Math.Clamp(shelf.Opacity, 0.15, 0.95);
-                PopupOpacityValueText.Text = $"{(int)Math.Round(shelf.Opacity * 100)}%";
-
-                PopupIconSizeSlider.Value = Math.Clamp(shelf.IconSize, 32, 72);
-                PopupIconSizeValueText.Text = $"{(int)Math.Round(shelf.IconSize)} px";
-
-                PopupLockCheckBox.IsChecked = shelf.IsLocked;
-            }
-            finally
-            {
-                _isSyncingPopup = false;
-            }
-        }
-
-        private void PopupTitleTextBox_LostFocus(object sender, RoutedEventArgs e)
-        {
-            CommitPopupTitle();
-        }
-
-        private void PopupTitleTextBox_KeyDown(object sender, WpfKeyEventArgs e)
-        {
-            if (e.Key == Key.Enter)
-            {
-                CommitPopupTitle();
-                e.Handled = true;
-            }
-        }
-
-        private void CommitPopupTitle()
-        {
-            if (_isSyncingPopup || !IsLoaded) return;
-            var trimmed = PopupTitleTextBox.Text.Trim();
-            if (string.IsNullOrEmpty(trimmed)) return;
-            ShelfStore.Instance.UpdateShelf(ShelfId, s => s.Title = trimmed);
-        }
-
-        private void PopupThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_isSyncingPopup || !IsLoaded || !CustomizePopup.IsOpen) return;
-            if (PopupThemeComboBox.SelectedItem is ThemeComboOption option)
-            {
-                ShelfStore.Instance.UpdateShelf(ShelfId, s => s.ThemeColor = option.Theme);
-            }
-        }
-
-        private void PopupOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (_isSyncingPopup || !IsLoaded || !CustomizePopup.IsOpen) return;
-            double val = Math.Round(e.NewValue, 2);
-            PopupOpacityValueText.Text = $"{(int)Math.Round(val * 100)}%";
-            _isUpdatingFromPopup = true;
-            try
-            {
-                ShelfStore.Instance.UpdateShelf(ShelfId, s => s.Opacity = val, notifyTray: false);
-            }
-            finally
-            {
-                _isUpdatingFromPopup = false;
-            }
-        }
-
-        private void PopupIconSizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (_isSyncingPopup || !IsLoaded || !CustomizePopup.IsOpen) return;
-            double val = Math.Round(e.NewValue);
-            PopupIconSizeValueText.Text = $"{(int)val} px";
-            _isUpdatingFromPopup = true;
-            try
-            {
-                ShelfStore.Instance.UpdateShelf(ShelfId, s => s.IconSize = val, notifyTray: false);
-            }
-            finally
-            {
-                _isUpdatingFromPopup = false;
-            }
-        }
-
-        private void PopupLockCheckBox_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isSyncingPopup || !IsLoaded || !CustomizePopup.IsOpen) return;
-            bool locked = PopupLockCheckBox.IsChecked == true;
-            ShelfStore.Instance.UpdateShelf(ShelfId, s => s.IsLocked = locked);
-        }
-
-        private void PopupDeleteButton_Click(object sender, RoutedEventArgs e)
-        {
-            CustomizePopup.IsOpen = false;
-            ConfirmDeleteShelf();
-        }
-
-        private void PopupCloseButton_Click(object sender, RoutedEventArgs e)
-        {
-            CommitPopupTitle();
-            CustomizePopup.IsOpen = false;
+            _customizeWindow = window;
+            window.Show();
         }
 
         private void CardBorder_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
@@ -742,8 +649,7 @@ namespace DeskShelf
             var customizeItem = new MenuItem { Header = "シェルフのカスタマイズ..." };
             customizeItem.Click += (_, _) =>
             {
-                SyncCustomizePopup(shelf);
-                CustomizePopup.IsOpen = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, () => OpenOrToggleCustomizeWindow(allowToggleClose: false));
             };
             menu.Items.Add(customizeItem);
 
@@ -1019,7 +925,8 @@ namespace DeskShelf
                 SizeToContent = SizeToContent.Height,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
                 ResizeMode = ResizeMode.NoResize,
-                WindowStyle = WindowStyle.ToolWindow,
+                WindowStyle = WindowStyle.SingleBorderWindow,
+                ShowInTaskbar = false,
                 Topmost = true
             };
 
@@ -1036,6 +943,7 @@ namespace DeskShelf
                 Margin = new Thickness(0, 0, 0, 12),
                 Padding = new Thickness(4, 3, 4, 3)
             };
+            InputMethod.SetIsInputMethodEnabled(textBox, true);
             stack.Children.Add(textBox);
 
             var okButton = new System.Windows.Controls.Button
@@ -1063,8 +971,14 @@ namespace DeskShelf
             inputWindow.Content = stack;
             inputWindow.Loaded += (_, _) =>
             {
-                textBox.Focus();
-                textBox.SelectAll();
+                Win32Helper.ActivateWindowForInput(inputWindow);
+                inputWindow.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                {
+                    Win32Helper.ActivateWindowForInput(inputWindow);
+                    textBox.Focus();
+                    Keyboard.Focus(textBox);
+                    textBox.SelectAll();
+                });
             };
             inputWindow.ShowDialog();
         }

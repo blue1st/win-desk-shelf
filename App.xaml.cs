@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Forms;
@@ -16,6 +15,8 @@ namespace DeskShelf
         private NotifyIcon? _notifyIcon;
         private Icon? _baseTrayIcon;
         private Icon? _currentTrayIcon;
+        private TrayFlyoutWindow? _trayFlyout;
+        private DateTimeOffset _lastTrayFlyoutClosedUtc = DateTimeOffset.MinValue;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -85,8 +86,11 @@ namespace DeskShelf
         {
             try
             {
+                CloseTrayFlyout();
+
                 if (_notifyIcon != null)
                 {
+                    _notifyIcon.MouseUp -= OnNotifyIconMouseUp;
                     _notifyIcon.Visible = false;
                     _notifyIcon.ContextMenuStrip?.Dispose();
                     _notifyIcon.Dispose();
@@ -109,20 +113,71 @@ namespace DeskShelf
 
             _notifyIcon = new NotifyIcon
             {
-                Text = "DeskShelf (デスクトップシェルフ)",
+                Text = "DeskShelf (クリックで操作パネルを開く)",
                 Visible = true,
                 Icon = _baseTrayIcon
             };
 
-            _notifyIcon.DoubleClick += (_, _) =>
-            {
-                ShelfStore.Instance.ToggleAllShelvesVisibility();
-            };
+            _notifyIcon.MouseUp += OnNotifyIconMouseUp;
 
             _notifyIcon.BalloonTipClicked += (_, _) =>
             {
                 UpdateChecker.Instance.PresentAvailableUpdateDialog();
             };
+        }
+
+        private void OnNotifyIconMouseUp(object? sender, System.Windows.Forms.MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right)
+            {
+                Dispatcher.BeginInvoke(ToggleTrayFlyout);
+            }
+            else if (e.Button == MouseButtons.Middle)
+            {
+                Dispatcher.BeginInvoke(() => ShelfStore.Instance.ToggleAllShelvesVisibility());
+            }
+        }
+
+        private void ToggleTrayFlyout()
+        {
+            if (_trayFlyout != null)
+            {
+                CloseTrayFlyout();
+                return;
+            }
+
+            // アイコン再クリックによる Deactivated 直後の再オープンを防止
+            if ((DateTimeOffset.UtcNow - _lastTrayFlyoutClosedUtc).TotalMilliseconds < 320)
+            {
+                return;
+            }
+
+            var anchor = Win32Helper.GetTrayAnchorInfo();
+            var flyout = new TrayFlyoutWindow(
+                anchor: anchor,
+                onRestoreVaultRequested: ConfirmRestoreAllDesktopItems,
+                onExitRequested: () => Shutdown());
+
+            flyout.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_trayFlyout, flyout))
+                {
+                    _trayFlyout = null;
+                    _lastTrayFlyoutClosedUtc = DateTimeOffset.UtcNow;
+                }
+            };
+
+            _trayFlyout = flyout;
+            flyout.Show();
+        }
+
+        private void CloseTrayFlyout()
+        {
+            if (_trayFlyout == null) return;
+            var flyout = _trayFlyout;
+            _trayFlyout = null;
+            _lastTrayFlyoutClosedUtc = DateTimeOffset.UtcNow;
+            flyout.SafeClose();
         }
 
         private void OnAppStateChanged()
@@ -148,7 +203,7 @@ namespace DeskShelf
             if (_notifyIcon == null) return;
 
             UpdateTrayIconBadge();
-            UpdateContextMenu();
+            _trayFlyout?.RefreshState();
         }
 
         private void UpdateTrayIconBadge()
@@ -198,210 +253,6 @@ namespace DeskShelf
         {
             _currentTrayIcon?.Dispose();
             _currentTrayIcon = null;
-        }
-
-        private void UpdateContextMenu()
-        {
-            if (_notifyIcon == null) return;
-
-            var store = ShelfStore.Instance;
-            var updater = UpdateChecker.Instance;
-            var contextMenu = new ContextMenuStrip();
-
-            // 利用可能なアップデート通知（最上部）
-            if (updater.AvailableUpdate != null)
-            {
-                var updateBannerItem = new ToolStripMenuItem(
-                    $"アップデートがあります (v{updater.AvailableUpdate.DisplayVersion})",
-                    null,
-                    (_, _) => updater.PresentAvailableUpdateDialog())
-                {
-                    Font = new Font(contextMenu.Font, System.Drawing.FontStyle.Bold)
-                };
-                contextMenu.Items.Add(updateBannerItem);
-                contextMenu.Items.Add(new ToolStripSeparator());
-            }
-
-            // 新規シェルフ
-            contextMenu.Items.Add(new ToolStripMenuItem("新規シェルフを作成", null, (_, _) =>
-            {
-                store.CreateNewShelf();
-            }));
-
-            // 一時非表示 / 表示
-            contextMenu.Items.Add(new ToolStripMenuItem(
-                store.AllShelvesHidden ? "すべてのシェルフを表示する" : "すべてのシェルフを一時非表示",
-                null,
-                (_, _) => store.ToggleAllShelvesVisibility()));
-
-            contextMenu.Items.Add(new ToolStripSeparator());
-
-            // すべてロック / 解除
-            bool allLocked = store.Shelves.Count > 0 && store.Shelves.All(x => x.IsLocked);
-            contextMenu.Items.Add(new ToolStripMenuItem(
-                allLocked ? "すべてのシェルフのロックを解除" : "すべてのシェルフを位置ロック",
-                null,
-                (_, _) => store.SetAllShelvesLocked(!allLocked)));
-
-            // シェルフ一覧サブメニュー
-            if (store.Shelves.Count > 0)
-            {
-                contextMenu.Items.Add(new ToolStripSeparator());
-                var shelvesMenu = new ToolStripMenuItem($"シェルフ一覧 ({store.Shelves.Count})");
-                foreach (var shelf in store.Shelves)
-                {
-                    bool isAutoParked = store.AutoParkedShelfIds.Contains(shelf.Id);
-                    string menuTitle = isAutoParked ? $"{shelf.Title}（一時退避中）" : shelf.Title;
-                    var item = new ToolStripMenuItem(menuTitle);
-                    var targetId = shelf.Id;
-
-                    item.DropDownItems.Add(new ToolStripMenuItem(
-                        shelf.IsLocked ? "ロック解除" : "位置をロック",
-                        null,
-                        (_, _) => store.UpdateShelf(targetId, m => m.IsLocked = !m.IsLocked)));
-
-                    item.DropDownItems.Add(new ToolStripMenuItem(
-                        shelf.IsCollapsed ? "展開する" : "折りたたむ",
-                        null,
-                        (_, _) => store.ToggleCollapse(targetId)));
-
-                    item.DropDownItems.Add(new ToolStripMenuItem(
-                        "メイン画面に移動",
-                        null,
-                        (_, _) => store.BringShelfToMainScreen(targetId)));
-
-                    item.DropDownItems.Add(new ToolStripSeparator());
-
-                    item.DropDownItems.Add(new ToolStripMenuItem(
-                        "削除",
-                        null,
-                        (_, _) => store.DeleteShelf(targetId)));
-
-                    shelvesMenu.DropDownItems.Add(item);
-                }
-                contextMenu.Items.Add(shelvesMenu);
-            }
-
-            contextMenu.Items.Add(new ToolStripSeparator());
-
-            // ディスプレイ配置サブメニュー
-            var displayMenu = new ToolStripMenuItem("ディスプレイ配置");
-            displayMenu.DropDownItems.Add(new ToolStripMenuItem($"現在: {store.CurrentDisplayConfig.Summary}")
-            {
-                Enabled = false
-            });
-
-            if (store.AutoParkedShelfIds.Count > 0)
-            {
-                displayMenu.DropDownItems.Add(new ToolStripMenuItem(
-                    $"サブ画面のシェルフ {store.AutoParkedShelfIds.Count} 件を一時退避中")
-                {
-                    Enabled = false
-                });
-            }
-
-            displayMenu.DropDownItems.Add(new ToolStripSeparator());
-
-            var restoreLayoutItem = new ToolStripMenuItem("保存済みの配置に復元", null, (_, _) =>
-            {
-                store.RestoreSavedLayoutForCurrentDisplays(animated: true);
-            })
-            {
-                Enabled = store.HasSavedLayoutForCurrentDisplays
-            };
-            displayMenu.DropDownItems.Add(restoreLayoutItem);
-
-            var saveLayoutItem = new ToolStripMenuItem("現在の配置をこの構成に記憶", null, (_, _) =>
-            {
-                store.SaveCurrentLayoutForCurrentDisplays();
-            })
-            {
-                Enabled = store.Shelves.Count > 0
-            };
-            displayMenu.DropDownItems.Add(saveLayoutItem);
-
-            displayMenu.DropDownItems.Add(new ToolStripSeparator());
-
-            var autoRestoreItem = new ToolStripMenuItem("ディスプレイ変更時に位置を自動復元")
-            {
-                Checked = store.AutoRestoreDisplayLayouts
-            };
-            autoRestoreItem.Click += (_, _) =>
-            {
-                store.AutoRestoreDisplayLayouts = !store.AutoRestoreDisplayLayouts;
-            };
-            displayMenu.DropDownItems.Add(autoRestoreItem);
-
-            contextMenu.Items.Add(displayMenu);
-
-            contextMenu.Items.Add(new ToolStripSeparator());
-
-            // デスクトップ項目退避（Vault）メニュー
-            int evacuatedCount = store.EvacuatedDesktopItemCount;
-            var restoreVaultItem = new ToolStripMenuItem(
-                evacuatedCount > 0
-                    ? $"退避中のデスクトップ項目をすべて戻す ({evacuatedCount})"
-                    : "退避中のデスクトップ項目はありません",
-                null,
-                (_, _) => ConfirmRestoreAllDesktopItems(evacuatedCount))
-            {
-                Enabled = evacuatedCount > 0
-            };
-            contextMenu.Items.Add(restoreVaultItem);
-
-            contextMenu.Items.Add(new ToolStripMenuItem(
-                "退避フォルダをエクスプローラーで表示",
-                null,
-                (_, _) => DesktopVaultManager.Instance.RevealVaultInExplorer()));
-
-            contextMenu.Items.Add(new ToolStripSeparator());
-
-            // スタートアップ自動起動
-            var startupItem = new ToolStripMenuItem("Windows 起動時に自動起動（常駐）")
-            {
-                Checked = Win32Helper.IsStartupEnabled()
-            };
-            startupItem.Click += (_, _) =>
-            {
-                bool newState = !startupItem.Checked;
-                Win32Helper.SetStartupEnabled(newState);
-                startupItem.Checked = newState;
-            };
-            contextMenu.Items.Add(startupItem);
-
-            // アップデート設定
-            var autoUpdateItem = new ToolStripMenuItem("アップデートを自動でチェック（1日ごと）")
-            {
-                Checked = updater.AutoCheckEnabled
-            };
-            autoUpdateItem.Click += (_, _) =>
-            {
-                updater.AutoCheckEnabled = !updater.AutoCheckEnabled;
-            };
-            contextMenu.Items.Add(autoUpdateItem);
-
-            var checkNowItem = new ToolStripMenuItem(
-                updater.IsChecking ? "アップデートを確認中..." : "今すぐアップデートを確認...",
-                null,
-                (_, _) => updater.CheckNowManually())
-            {
-                Enabled = !updater.IsChecking
-            };
-            contextMenu.Items.Add(checkNowItem);
-
-            contextMenu.Items.Add(new ToolStripMenuItem($"バージョン v{updater.CurrentVersion}")
-            {
-                Enabled = false
-            });
-
-            contextMenu.Items.Add(new ToolStripSeparator());
-
-            // 終了
-            contextMenu.Items.Add(new ToolStripMenuItem("DeskShelf を終了", null, (_, _) => Shutdown()));
-
-            var oldMenu = _notifyIcon.ContextMenuStrip;
-            _notifyIcon.ContextMenuStrip = contextMenu;
-            oldMenu?.Dispose();
         }
 
         private static void ConfirmRestoreAllDesktopItems(int count)

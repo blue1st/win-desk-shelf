@@ -1,0 +1,38 @@
+<Window x:Class="DeskShelf.InlineTitleEditWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="タイトルを変更"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Topmost="True"
+        SizeToContent="Manual"
+        Loaded="Window_Loaded"
+        Deactivated="Window_Deactivated">
+
+    <Border x:Name="InputFrameBorder"
+            CornerRadius="6"
+            BorderThickness="1.5"
+            BorderBrush="#FF6366F1"
+            Background="#FA1D212B"
+            Padding="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.35" Color="#000000"/>
+        </Border.Effect>
+
+        <TextBox x:Name="TitleTextBox"
+                 FontSize="12.5"
+                 FontWeight="SemiBold"
+                 Foreground="#FFFFFFFF"
+                 CaretBrush="#FFFFFFFF"
+                 SelectionBrush="#FF6366F1"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 Padding="6,3"
+                 VerticalContentAlignment="Center"
+                 InputMethod.IsInputMethodEnabled="True"
+                 KeyDown="TitleTextBox_KeyDown"/>
+    </Border>
+</Window>

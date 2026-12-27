@@ -21,6 +21,12 @@ namespace DeskShelf
         bool IsPrimary,
         string DeviceName);
 
+    public sealed record TrayAnchorInfo(
+        double CursorX,
+        double CursorY,
+        RectDouble WorkArea,
+        RectDouble MonitorBounds);
+
     public static class Win32Helper
     {
         #region Window Styles & Positioning
@@ -40,6 +46,16 @@ namespace DeskShelf
         public const uint SWP_NOZORDER = 0x0004;
         public const uint SWP_NOACTIVATE = 0x0010;
         public const uint SWP_SHOWWINDOW = 0x0040;
+
+        private const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
+        private const int MDT_EFFECTIVE_DPI = 0;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT
+        {
+            public int X;
+            public int Y;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct WINDOWPOS
@@ -65,6 +81,216 @@ namespace DeskShelf
 
         [DllImport("user32.dll")]
         private static extern uint GetDpiForSystem();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetActiveWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetFocus(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        /// <summary>
+        /// ウィンドウを確実にフォアグラウンドかつキーボード入力可能なアクティブ状態にします。
+        /// タスクトレイ（explorer.exe）や最背面ウィンドウからの遷移でも IME 切り替えと Deactivated 検知を安定させます。
+        /// </summary>
+        public static void ActivateWindowForInput(Window window)
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero)
+            {
+                window.Activate();
+                return;
+            }
+
+            IntPtr fgHwnd = GetForegroundWindow();
+            uint currentThread = GetCurrentThreadId();
+            uint fgThread = fgHwnd != IntPtr.Zero ? GetWindowThreadProcessId(fgHwnd, out _) : 0;
+
+            bool attached = false;
+            try
+            {
+                if (fgHwnd != IntPtr.Zero && fgHwnd != hwnd && fgThread != 0 && fgThread != currentThread)
+                {
+                    attached = AttachThreadInput(currentThread, fgThread, true);
+                }
+
+                SetForegroundWindow(hwnd);
+                BringWindowToTop(hwnd);
+                SetActiveWindow(hwnd);
+                SetFocus(hwnd);
+            }
+            catch
+            {
+                // Win32 フォアグラウンド遷移に失敗した場合は WPF 側の Activate に委ねる
+            }
+            finally
+            {
+                if (attached)
+                {
+                    AttachThreadInput(currentThread, fgThread, false);
+                }
+            }
+
+            window.Activate();
+        }
+
+        /// <summary>
+        /// 指定した物理スクリーン座標が属するモニターの DPI スケール（96 DPI = 1.0）を取得します。
+        /// </summary>
+        public static double GetMonitorDpiScaleForPoint(int physicalX, int physicalY)
+        {
+            try
+            {
+                var pt = new POINT { X = physicalX, Y = physicalY };
+                IntPtr hMon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+                if (hMon != IntPtr.Zero && GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 && dpiX >= 96)
+                {
+                    return dpiX / 96.0;
+                }
+            }
+            catch
+            {
+                // 古い OS 向けフォールバック
+            }
+            return GetSystemDpiScale();
+        }
+
+        /// <summary>
+        /// 現在のカーソル位置と対象モニターの作業領域・境界を WPF 論理座標 (DIPs) で取得します。
+        /// </summary>
+        public static TrayAnchorInfo GetTrayAnchorInfo(Visual? referenceVisual = null)
+        {
+            int px;
+            int py;
+            if (GetCursorPos(out var pt))
+            {
+                px = pt.X;
+                py = pt.Y;
+            }
+            else
+            {
+                var mp = System.Windows.Forms.Control.MousePosition;
+                px = mp.X;
+                py = mp.Y;
+            }
+
+            var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(px, py));
+            double scaleX;
+            double scaleY;
+
+            var source = referenceVisual != null ? PresentationSource.FromVisual(referenceVisual) : null;
+            if (source?.CompositionTarget != null)
+            {
+                var m = source.CompositionTarget.TransformToDevice;
+                scaleX = m.M11 > 0 ? m.M11 : 1.0;
+                scaleY = m.M22 > 0 ? m.M22 : 1.0;
+            }
+            else
+            {
+                double dpiScale = GetMonitorDpiScaleForPoint(px, py);
+                scaleX = dpiScale;
+                scaleY = dpiScale;
+            }
+
+            var work = screen.WorkingArea;
+            var bounds = screen.Bounds;
+
+            return new TrayAnchorInfo(
+                CursorX: px / scaleX,
+                CursorY: py / scaleY,
+                WorkArea: new RectDouble(work.X / scaleX, work.Y / scaleY, work.Width / scaleX, work.Height / scaleY),
+                MonitorBounds: new RectDouble(bounds.X / scaleX, bounds.Y / scaleY, bounds.Width / scaleX, bounds.Height / scaleY));
+        }
+
+        /// <summary>
+        /// WPF 要素のスクリーン上の矩形を WPF 論理座標 (DIPs) で取得します。
+        /// </summary>
+        public static RectDouble GetElementScreenRectInDips(FrameworkElement element, Visual referenceVisual)
+        {
+            var topLeftPx = element.PointToScreen(new System.Windows.Point(0, 0));
+            var bottomRightPx = element.PointToScreen(new System.Windows.Point(element.ActualWidth, element.ActualHeight));
+
+            var source = PresentationSource.FromVisual(referenceVisual);
+            if (source?.CompositionTarget != null)
+            {
+                var fromDevice = source.CompositionTarget.TransformFromDevice;
+                var tl = fromDevice.Transform(topLeftPx);
+                var br = fromDevice.Transform(bottomRightPx);
+                return new RectDouble(tl.X, tl.Y, Math.Max(0, br.X - tl.X), Math.Max(0, br.Y - tl.Y));
+            }
+
+            double dpiScale = GetMonitorDpiScaleForPoint((int)topLeftPx.X, (int)topLeftPx.Y);
+            if (dpiScale <= 0) dpiScale = 1.0;
+
+            return new RectDouble(
+                topLeftPx.X / dpiScale,
+                topLeftPx.Y / dpiScale,
+                Math.Max(0, (bottomRightPx.X - topLeftPx.X) / dpiScale),
+                Math.Max(0, (bottomRightPx.Y - topLeftPx.Y) / dpiScale));
+        }
+
+        /// <summary>
+        /// 指定した論理座標を包含するモニターの作業領域を WPF 論理座標 (DIPs) で取得します。
+        /// </summary>
+        public static RectDouble GetWorkAreaForDipsPoint(double dipsX, double dipsY, Visual? referenceVisual = null)
+        {
+            double scaleX = 1.0;
+            double scaleY = 1.0;
+            var source = referenceVisual != null ? PresentationSource.FromVisual(referenceVisual) : null;
+            if (source?.CompositionTarget != null)
+            {
+                var m = source.CompositionTarget.TransformToDevice;
+                scaleX = m.M11 > 0 ? m.M11 : 1.0;
+                scaleY = m.M22 > 0 ? m.M22 : 1.0;
+            }
+            else
+            {
+                double s = GetSystemDpiScale();
+                scaleX = s;
+                scaleY = s;
+            }
+
+            int px = (int)Math.Round(dipsX * scaleX);
+            int py = (int)Math.Round(dipsY * scaleY);
+            var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(px, py));
+            var work = screen.WorkingArea;
+
+            return new RectDouble(
+                work.X / scaleX,
+                work.Y / scaleY,
+                work.Width / scaleX,
+                work.Height / scaleY);
+        }
 
         /// <summary>
         /// ウィンドウをデスクトップ直上（最背面）に配置し、Alt+Tab に表示されないように設定します。
