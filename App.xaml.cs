@@ -257,13 +257,15 @@ namespace DeskShelf
 
         private static void ConfirmRestoreAllDesktopItems(int count)
         {
-            var res = WpfMessageBox.Show(
-                $"{count} 件の項目を退避フォルダ（%USERPROFILE%\\{DesktopVaultManager.VaultFolderName}）からデスクトップへ戻し、シェルフの管理下から外します。\n\n実行しますか？",
-                "退避中のデスクトップ項目をすべて元に戻しますか？",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
+            bool confirmed = ModernDialogWindow.Confirm(
+                title: "退避中のデスクトップ項目を元に戻しますか？",
+                message: $"{count} 件の項目を退避フォルダ（%USERPROFILE%\\{DesktopVaultManager.VaultFolderName}）からデスクトップへ戻し、シェルフの管理下から外します。",
+                confirmText: "すべて戻す",
+                cancelText: "キャンセル",
+                kind: ModernDialogKind.Question,
+                isDangerous: false);
 
-            if (res == MessageBoxResult.Yes)
+            if (confirmed)
             {
                 ShelfStore.Instance.RestoreAllEvacuatedDesktopItems();
             }

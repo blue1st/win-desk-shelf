@@ -9,7 +9,6 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using WpfApplication = System.Windows.Application;
-using WpfMessageBox = System.Windows.MessageBox;
 
 namespace DeskShelf
 {
@@ -1002,11 +1001,18 @@ namespace DeskShelf
         {
             var details = string.Join("\n", errors.Take(5));
             var suffix = errors.Count > 5 ? $"\n…ほか {errors.Count - 5} 件" : string.Empty;
-            WpfMessageBox.Show(
-                $"{details}{suffix}\n\n他のアプリでファイルが開かれている場合や、アクセス権限が不足している場合は閉じてもう一度お試しください。",
-                title,
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            var message = $"{details}{suffix}\n\n他のアプリでファイルが開かれている場合や、アクセス権限が不足している場合は閉じてもう一度お試しください。";
+            if (WpfApplication.Current != null)
+            {
+                ModernDialogWindow.Alert(
+                    title: title,
+                    message: message,
+                    kind: ModernDialogKind.Warning);
+            }
+            else
+            {
+                Debug.WriteLine($"[{title}] {message}");
+            }
         }
 
         private void NotifyStateChanged()

@@ -10,16 +10,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using WpfApplication = System.Windows.Application;
-using WpfButton = System.Windows.Controls.Button;
-using WpfCheckBox = System.Windows.Controls.CheckBox;
-using WpfHorizontalAlignment = System.Windows.HorizontalAlignment;
-using WpfOrientation = System.Windows.Controls.Orientation;
-using WpfTextBox = System.Windows.Controls.TextBox;
 
 namespace DeskShelf
 {
@@ -673,105 +666,16 @@ namespace DeskShelf
 
         private void ShowUpdateAvailableDialog(GitHubRelease release)
         {
-            var dialog = new Window
-            {
-                Title = "DeskShelf アップデート",
-                Width = 460,
-                SizeToContent = SizeToContent.Height,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                ResizeMode = ResizeMode.NoResize,
-                Topmost = true,
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 249, 252))
-            };
-
-            var root = new StackPanel { Margin = new Thickness(20) };
-
-            root.Children.Add(new TextBlock
-            {
-                Text = $"DeskShelf v{release.DisplayVersion} が利用可能です",
-                FontSize = 16,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 8)
-            });
-
-            root.Children.Add(new TextBlock
-            {
-                Text = $"現在のバージョン: v{CurrentVersion} → 最新バージョン: v{release.DisplayVersion}",
-                FontSize = 12.5,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(70, 75, 85)),
-                Margin = new Thickness(0, 0, 0, 12)
-            });
-
             string? notes = TrimReleaseNotes(release.Body);
-            if (!string.IsNullOrEmpty(notes))
-            {
-                root.Children.Add(new TextBlock
-                {
-                    Text = "主な変更点:",
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold,
-                    Margin = new Thickness(0, 0, 0, 4)
-                });
-
-                root.Children.Add(new WpfTextBox
-                {
-                    Text = notes,
-                    IsReadOnly = true,
-                    TextWrapping = TextWrapping.Wrap,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    MaxHeight = 160,
-                    Padding = new Thickness(8),
-                    Margin = new Thickness(0, 0, 0, 12),
-                    Background = System.Windows.Media.Brushes.White
-                });
-            }
-
             bool isCurrentlySkipped = string.Equals(SkippedTag, release.TagName, StringComparison.Ordinal);
-            var skipCheckBox = new WpfCheckBox
-            {
-                Content = $"このバージョン（v{release.DisplayVersion}）の自動通知をスキップ",
-                IsChecked = isCurrentlySkipped,
-                Margin = new Thickness(0, 0, 0, 16)
-            };
-            root.Children.Add(skipCheckBox);
 
-            var buttonPanel = new StackPanel
-            {
-                Orientation = WpfOrientation.Horizontal,
-                HorizontalAlignment = WpfHorizontalAlignment.Right
-            };
+            var result = ModernDialogWindow.ShowUpdateAvailable(
+                currentVersion: CurrentVersion,
+                release: release,
+                trimmedNotes: notes,
+                isCurrentlySkipped: isCurrentlySkipped);
 
-            var openButton = new WpfButton
-            {
-                Content = "GitHub Release を開く",
-                Padding = new Thickness(14, 6, 14, 6),
-                Margin = new Thickness(0, 0, 8, 0),
-                IsDefault = true
-            };
-            var laterButton = new WpfButton
-            {
-                Content = "後で",
-                Padding = new Thickness(14, 6, 14, 6),
-                IsCancel = true
-            };
-
-            bool openRequested = false;
-            openButton.Click += (_, _) =>
-            {
-                openRequested = true;
-                dialog.Close();
-            };
-            laterButton.Click += (_, _) => dialog.Close();
-
-            buttonPanel.Children.Add(openButton);
-            buttonPanel.Children.Add(laterButton);
-            root.Children.Add(buttonPanel);
-
-            dialog.Content = root;
-            dialog.ShowDialog();
-
-            bool skipNow = skipCheckBox.IsChecked == true;
-            if (skipNow)
+            if (result.SkipVersion)
             {
                 AppSettings.Instance.Update(d => d.SkippedUpdateTag = release.TagName);
                 StateChanged?.Invoke();
@@ -782,7 +686,7 @@ namespace DeskShelf
                 StateChanged?.Invoke();
             }
 
-            if (openRequested)
+            if (result.OpenRelease)
             {
                 string targetUrl = !string.IsNullOrWhiteSpace(release.HtmlUrl) ? release.HtmlUrl : ReleasesPageUrl;
                 Win32Helper.OpenUrl(targetUrl);
@@ -791,13 +695,15 @@ namespace DeskShelf
 
         private void ShowUpToDateDialog()
         {
-            var result = System.Windows.MessageBox.Show(
-                $"現在のバージョン（v{CurrentVersion}）は最新のリリースです。\n\nGitHub Release ページを開きますか？",
-                "DeskShelf は最新です",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Information);
+            bool openPage = ModernDialogWindow.Confirm(
+                title: "DeskShelf は最新です",
+                message: $"現在のバージョン（v{CurrentVersion}）は最新のリリースです。\nGitHub Release ページを開きますか？",
+                confirmText: "GitHub Release を開く",
+                cancelText: "閉じる",
+                kind: ModernDialogKind.Info,
+                isDangerous: false);
 
-            if (result == MessageBoxResult.Yes)
+            if (openPage)
             {
                 Win32Helper.OpenUrl(ReleasesPageUrl);
             }
@@ -805,13 +711,15 @@ namespace DeskShelf
 
         private static void ShowErrorDialog(string message)
         {
-            var result = System.Windows.MessageBox.Show(
-                $"GitHub から最新のリリース情報を取得できませんでした。\nネットワーク接続を確認してもう一度お試しください。\n\n詳細: {message}\n\nGitHub Release ページを開きますか？",
-                "アップデートの確認に失敗しました",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
+            bool openPage = ModernDialogWindow.Confirm(
+                title: "アップデートの確認に失敗しました",
+                message: $"GitHub から最新のリリース情報を取得できませんでした。\nネットワーク接続を確認してもう一度お試しください。\n\n詳細: {message}",
+                confirmText: "GitHub Release を開く",
+                cancelText: "閉じる",
+                kind: ModernDialogKind.Warning,
+                isDangerous: false);
 
-            if (result == MessageBoxResult.Yes)
+            if (openPage)
             {
                 Win32Helper.OpenUrl(ReleasesPageUrl);
             }

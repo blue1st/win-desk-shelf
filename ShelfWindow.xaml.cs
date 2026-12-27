@@ -16,9 +16,6 @@ using WpfClipboard = System.Windows.Clipboard;
 using WpfDataFormats = System.Windows.DataFormats;
 using WpfDragDropEffects = System.Windows.DragDropEffects;
 using WpfDragEventArgs = System.Windows.DragEventArgs;
-using WpfHorizontalAlignment = System.Windows.HorizontalAlignment;
-using WpfMessageBox = System.Windows.MessageBox;
-using WpfTextBox = System.Windows.Controls.TextBox;
 
 namespace DeskShelf
 {
@@ -94,6 +91,11 @@ namespace DeskShelf
         public Guid ShelfId { get; }
         public bool IsUserInteracting { get; private set; }
 
+        private const string IconChevronDown = "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z";
+        private const string IconChevronRight = "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z";
+        private const string IconLocked = "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
+        private const string IconUnlocked = "M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6C4.89,22 4,21.1 4,20V10A2,2 0 0,1 6,8H15V6A3,3 0 0,0 12,3A3,3 0 0,0 9,6H7A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,17A2,2 0 0,0 14,15A2,2 0 0,0 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17Z";
+
         private ShelfModel? _currentShelf;
         private bool _isProgrammaticUpdate;
         private bool _isUpdatingFromPopup;
@@ -142,13 +144,18 @@ namespace DeskShelf
 
         private void ShelfWindow_Closed(object? sender, EventArgs e)
         {
+            CloseChildPopovers();
+
+            Win32Helper.DetachDesktopZOrderHook(this, _zOrderHook);
+            _zOrderHook = null;
+        }
+
+        private void CloseChildPopovers()
+        {
             _customizeWindow?.SafeClose();
             _customizeWindow = null;
             _inlineTitleEditWindow?.DismissWithoutCommit();
             _inlineTitleEditWindow = null;
-
-            Win32Helper.DetachDesktopZOrderHook(this, _zOrderHook);
-            _zOrderHook = null;
         }
 
         private void ShelfWindow_LocationOrSizeChanged(object? sender, EventArgs e)
@@ -177,6 +184,7 @@ namespace DeskShelf
                 ApplyModel(shelf);
                 if (isHidden)
                 {
+                    CloseChildPopovers();
                     if (IsVisible)
                     {
                         Hide();
@@ -248,12 +256,12 @@ namespace DeskShelf
 
             ItemCountText.Text = shelf.Items.Count.ToString();
 
-            LockIconText.Text = shelf.IsLocked ? "🔒" : "🔓";
-            LockIconText.Foreground = shelf.IsLocked
-                ? new SolidColorBrush(MediaColor.FromRgb(255, 152, 0))
+            LockIconPath.Data = Geometry.Parse(shelf.IsLocked ? IconLocked : IconUnlocked);
+            LockIconPath.Fill = shelf.IsLocked
+                ? new SolidColorBrush(MediaColor.FromRgb(245, 158, 11))
                 : SecondaryTextBrush;
 
-            CollapseIconText.Text = shelf.IsCollapsed ? "▸" : "▾";
+            CollapseIconPath.Data = Geometry.Parse(shelf.IsCollapsed ? IconChevronRight : IconChevronDown);
             HeaderBorder.Cursor = shelf.IsLocked ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.SizeAll;
             ResizeHandlesGrid.Visibility = shelf.IsLocked || shelf.IsCollapsed ? Visibility.Collapsed : Visibility.Visible;
 
@@ -327,7 +335,7 @@ namespace DeskShelf
 
             if (!shelf.IsLocked)
             {
-                LockIconText.Foreground = SecondaryTextBrush;
+                LockIconPath.Fill = SecondaryTextBrush;
             }
 
             UpdateBorderHighlight(isLight);
@@ -414,6 +422,7 @@ namespace DeskShelf
 
             if (e.LeftButton == MouseButtonState.Pressed)
             {
+                CloseChildPopovers();
                 IsUserInteracting = true;
                 try
                 {
@@ -664,7 +673,7 @@ namespace DeskShelf
             var deleteItem = new MenuItem
             {
                 Header = "このシェルフを削除",
-                Foreground = new SolidColorBrush(MediaColor.FromRgb(220, 50, 50))
+                Foreground = new SolidColorBrush(MediaColor.FromRgb(248, 113, 113))
             };
             deleteItem.Click += (_, _) => ConfirmDeleteShelf();
             menu.Items.Add(deleteItem);
@@ -679,16 +688,18 @@ namespace DeskShelf
 
             bool hasEvacuated = shelf.Items.Any(i => i.IsEvacuatedDesktopItem);
             string note = hasEvacuated
-                ? "（デスクトップから退避中の項目は自動でデスクトップへ戻されます）"
-                : "（登録されたファイル本体は削除されません）";
+                ? "デスクトップから退避中の項目は自動でデスクトップへ戻されます。"
+                : "登録されたファイル本体は削除されません。";
 
-            var res = WpfMessageBox.Show(
-                $"シェルフ「{shelf.Title}」を削除しますか？\n{note}",
-                "DeskShelf",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
+            bool confirmed = ModernDialogWindow.Confirm(
+                title: "シェルフを削除しますか？",
+                message: $"シェルフ「{shelf.Title}」を削除します。\n{note}",
+                confirmText: "削除する",
+                cancelText: "キャンセル",
+                kind: ModernDialogKind.Danger,
+                isDangerous: true);
 
-            if (res == MessageBoxResult.Yes)
+            if (confirmed)
             {
                 ShelfStore.Instance.DeleteShelf(ShelfId);
             }
@@ -726,6 +737,7 @@ namespace DeskShelf
 
         private void ResizeThumb_DragStarted(object sender, DragStartedEventArgs e)
         {
+            CloseChildPopovers();
             IsUserInteracting = true;
         }
 
@@ -844,13 +856,15 @@ namespace DeskShelf
             }
             else
             {
-                var res = WpfMessageBox.Show(
-                    $"「{item.DisplayName}」({item.Path}) は移動または削除された可能性があります。\nシェルフから登録解除しますか？",
-                    "項目が見つかりません",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning);
+                bool confirmed = ModernDialogWindow.Confirm(
+                    title: "項目が見つかりません",
+                    message: $"「{item.DisplayName}」({item.Path}) は移動または削除された可能性があります。\nシェルフから登録解除しますか？",
+                    confirmText: "登録解除",
+                    cancelText: "そのままにする",
+                    kind: ModernDialogKind.Warning,
+                    isDangerous: false);
 
-                if (res == MessageBoxResult.Yes)
+                if (confirmed)
                 {
                     ShelfStore.Instance.RemoveItem(ShelfId, item.Id);
                 }
@@ -918,69 +932,24 @@ namespace DeskShelf
             var item = GetContextMenuItem(sender);
             if (item == null) return;
 
-            var inputWindow = new Window
-            {
-                Title = "表示名の変更",
-                Width = 340,
-                SizeToContent = SizeToContent.Height,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                ResizeMode = ResizeMode.NoResize,
-                WindowStyle = WindowStyle.SingleBorderWindow,
-                ShowInTaskbar = false,
-                Topmost = true
-            };
+            string? result = ModernDialogWindow.PromptText(
+                title: "表示名の変更",
+                message: "シェルフ上の表示名を入力してください（空欄にすると元の名前に戻ります）。",
+                initialValue: item.CustomLabel ?? item.DisplayName,
+                confirmText: "保存",
+                cancelText: "キャンセル");
 
-            var stack = new StackPanel { Margin = new Thickness(16) };
-            stack.Children.Add(new TextBlock
+            if (result == null) return;
+
+            var newName = result.Trim();
+            ShelfStore.Instance.UpdateShelf(ShelfId, shelf =>
             {
-                Text = "シェルフ上の表示名を入力してください（空欄で元の名前に戻す）:",
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 8)
+                var target = shelf.Items.Find(i => i.Id == item.Id);
+                if (target != null)
+                {
+                    target.CustomLabel = string.IsNullOrEmpty(newName) ? null : newName;
+                }
             });
-            var textBox = new WpfTextBox
-            {
-                Text = item.CustomLabel ?? item.DisplayName,
-                Margin = new Thickness(0, 0, 0, 12),
-                Padding = new Thickness(4, 3, 4, 3)
-            };
-            InputMethod.SetIsInputMethodEnabled(textBox, true);
-            stack.Children.Add(textBox);
-
-            var okButton = new System.Windows.Controls.Button
-            {
-                Content = "OK",
-                Width = 80,
-                Padding = new Thickness(8, 4, 8, 4),
-                HorizontalAlignment = WpfHorizontalAlignment.Right,
-                IsDefault = true
-            };
-            okButton.Click += (_, _) =>
-            {
-                var newName = textBox.Text.Trim();
-                ShelfStore.Instance.UpdateShelf(ShelfId, shelf =>
-                {
-                    var target = shelf.Items.Find(i => i.Id == item.Id);
-                    if (target != null)
-                    {
-                        target.CustomLabel = string.IsNullOrEmpty(newName) ? null : newName;
-                    }
-                });
-                inputWindow.Close();
-            };
-            stack.Children.Add(okButton);
-            inputWindow.Content = stack;
-            inputWindow.Loaded += (_, _) =>
-            {
-                Win32Helper.ActivateWindowForInput(inputWindow);
-                inputWindow.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-                {
-                    Win32Helper.ActivateWindowForInput(inputWindow);
-                    textBox.Focus();
-                    Keyboard.Focus(textBox);
-                    textBox.SelectAll();
-                });
-            };
-            inputWindow.ShowDialog();
         }
 
         private void OnItemRemoveClick(object sender, RoutedEventArgs e)

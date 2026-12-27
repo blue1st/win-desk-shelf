@@ -14,7 +14,6 @@ using WpfButton = System.Windows.Controls.Button;
 using WpfCursors = System.Windows.Input.Cursors;
 using WpfHorizontalAlignment = System.Windows.HorizontalAlignment;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
-using WpfMessageBox = System.Windows.MessageBox;
 using WpfOrientation = System.Windows.Controls.Orientation;
 using WpfPath = System.Windows.Shapes.Path;
 
@@ -458,16 +457,18 @@ namespace DeskShelf
 
             bool hasEvacuated = shelf.Items.Any(i => i.IsEvacuatedDesktopItem);
             string note = hasEvacuated
-                ? "（デスクトップから退避中の項目は自動でデスクトップへ戻されます）"
-                : "（登録されたファイル本体は削除されません）";
+                ? "デスクトップから退避中の項目は自動でデスクトップへ戻されます。"
+                : "登録されたファイル本体は削除されません。";
 
-            var res = WpfMessageBox.Show(
-                $"シェルフ「{shelf.Title}」を削除しますか？\n{note}",
-                "DeskShelf",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
+            bool confirmed = ModernDialogWindow.Confirm(
+                title: "シェルフを削除しますか？",
+                message: $"シェルフ「{shelf.Title}」を削除します。\n{note}",
+                confirmText: "削除する",
+                cancelText: "キャンセル",
+                kind: ModernDialogKind.Danger,
+                isDangerous: true);
 
-            if (res == MessageBoxResult.Yes)
+            if (confirmed)
             {
                 ShelfStore.Instance.DeleteShelf(shelfId);
             }

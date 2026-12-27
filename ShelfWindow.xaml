@@ -26,8 +26,38 @@
             <MenuItem Header="パスをコピー" Click="OnItemCopyPathClick"/>
             <Separator/>
             <MenuItem Header="名前を変更..." Click="OnItemRenameClick"/>
-            <MenuItem Header="シェルフから登録解除" Click="OnItemRemoveClick" Foreground="#FFD32F2F"/>
+            <MenuItem Header="シェルフから登録解除" Click="OnItemRemoveClick" Foreground="#FFF87171"/>
         </ContextMenu>
+
+        <Style x:Key="EmptyAddButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{Binding BadgeBackgroundBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"/>
+            <Setter Property="Foreground" Value="{Binding PrimaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"/>
+            <Setter Property="BorderBrush" Value="{Binding BadgeBackgroundBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{Binding ItemHoverBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <Style x:Key="HeaderButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
@@ -100,7 +130,12 @@
                             ToolTip="折りたたみ / 展開 (ヘッダーをダブルクリックでも切り替え)"
                             Click="CollapseButton_Click"
                             Margin="0,0,4,0">
-                        <TextBlock x:Name="CollapseIconText" Text="▾" FontSize="12" FontWeight="Bold"/>
+                        <Path x:Name="CollapseIconPath"
+                              Data="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"
+                              Width="11"
+                              Height="11"
+                              Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Button>
 
                     <!-- タイトル表示 -->
@@ -136,7 +171,14 @@
                             ToolTip="ファイル・フォルダを追加"
                             Click="AddButton_Click"
                             Margin="1,0">
-                        <TextBlock Text="＋" FontSize="12" FontWeight="SemiBold"/>
+                        <Path Data="M12,5V19M5,12H19"
+                              Width="10.5"
+                              Height="10.5"
+                              Stretch="Uniform"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="2.2"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"/>
                     </Button>
 
                     <!-- ロックトグルボタン -->
@@ -146,7 +188,12 @@
                             ToolTip="シェルフの位置・サイズをロック / 解除"
                             Click="LockButton_Click"
                             Margin="1,0">
-                        <TextBlock x:Name="LockIconText" Text="🔓" FontSize="11"/>
+                        <Path x:Name="LockIconPath"
+                              Data="M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6C4.89,22 4,21.1 4,20V10A2,2 0 0,1 6,8H15V6A3,3 0 0,0 12,3A3,3 0 0,0 9,6H7A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,17A2,2 0 0,0 14,15A2,2 0 0,0 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17Z"
+                              Width="11.5"
+                              Height="11.5"
+                              Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Button>
 
                     <!-- カスタマイズ ポップオーバーボタン -->
@@ -156,7 +203,11 @@
                             ToolTip="シェルフのデザイン・設定"
                             Click="CustomizeButton_Click"
                             Margin="1,0">
-                        <TextBlock Text="⚙" FontSize="13"/>
+                        <Path Data="M12,8.5A3.5,3.5 0 1,0 15.5,12A3.5,3.5 0 0,0 12,8.5M19.4,13A7.7,7.7 0 0,0 19.5,12A7.7,7.7 0 0,0 19.4,11L21.5,9.4A0.5,0.5 0 0,0 21.6,8.7L19.6,5.3A0.5,0.5 0 0,0 19,5.1L16.5,6.1A7.4,7.4 0 0,0 14.8,5.1L14.4,2.4A0.5,0.5 0 0,0 13.9,2H10.1A0.5,0.5 0 0,0 9.6,2.4L9.2,5.1A7.4,7.4 0 0,0 7.5,6.1L5,5.1A0.5,0.5 0 0,0 4.4,5.3L2.4,8.7A0.5,0.5 0 0,0 2.5,9.4L4.6,11A7.7,7.7 0 0,0 4.5,12A7.7,7.7 0 0,0 4.6,13L2.5,14.6A0.5,0.5 0 0,0 2.4,15.3L4.4,18.7A0.5,0.5 0 0,0 5,18.9L7.5,17.9A7.4,7.4 0 0,0 9.2,18.9L9.6,21.6A0.5,0.5 0 0,0 10.1,22H13.9A0.5,0.5 0 0,0 14.4,21.6L14.8,18.9A7.4,7.4 0 0,0 16.5,17.9L19,18.9A0.5,0.5 0 0,0 19.6,18.7L21.6,15.3A0.5,0.5 0 0,0 21.5,14.6Z"
+                              Width="12.5"
+                              Height="12.5"
+                              Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Button>
                 </Grid>
             </Border>
@@ -169,23 +220,33 @@
                 <!-- 空っぽの時の案内ガイド -->
                 <Border x:Name="EmptyGuideBorder"
                         Margin="14"
-                        BorderThickness="1.2"
+                        BorderThickness="1"
                         BorderBrush="{Binding BadgeBackgroundBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
-                        CornerRadius="8"
+                        CornerRadius="10"
                         Visibility="Collapsed">
-                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8">
-                        <TextBlock Text="📥" FontSize="26" HorizontalAlignment="Center" Opacity="0.7"/>
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
+                        <Border Width="38"
+                                Height="38"
+                                CornerRadius="10"
+                                Background="{Binding BadgeBackgroundBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                HorizontalAlignment="Center">
+                            <Path Data="M19,12V19H5V12H3V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12M13,12.67L15.59,10.09L17,11.5L12,16.5L7,11.5L8.41,10.09L11,12.67V3H13V12.67Z"
+                                  Width="18"
+                                  Height="18"
+                                  Stretch="Uniform"
+                                  Fill="{Binding SecondaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"/>
+                        </Border>
                         <TextBlock Text="ここにファイル・フォルダ・アプリをドロップ"
                                    FontSize="11.5"
                                    Foreground="{Binding SecondaryTextBrush, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
-                                   Margin="0,6,0,10"
+                                   Margin="0,8,0,10"
                                    TextWrapping="Wrap"
                                    TextAlignment="Center"
                                    HorizontalAlignment="Center"/>
                         <Button Content="選択して追加..."
-                                Padding="10,4"
-                                FontSize="11"
-                                Cursor="Hand"
+                                Style="{StaticResource EmptyAddButtonStyle}"
                                 HorizontalAlignment="Center"
                                 Click="EmptyAddButton_Click"/>
                     </StackPanel>
@@ -196,6 +257,9 @@
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Padding="8">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBarStyle}"/>
+                    </ScrollViewer.Resources>
                     <ItemsControl x:Name="ItemsListControl">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -232,13 +296,22 @@
                                                    Height="{Binding ItemIconSize, RelativeSource={RelativeSource AncestorType=local:ShelfWindow}}"
                                                    Opacity="{Binding IconOpacity}"
                                                    RenderOptions.BitmapScalingMode="HighQuality"/>
-                                            <TextBlock Text="⚠"
-                                                       FontSize="13"
-                                                       Foreground="#FFFFD54F"
-                                                       HorizontalAlignment="Right"
-                                                       VerticalAlignment="Top"
-                                                       Margin="0,-2,-4,0"
-                                                       Visibility="{Binding IsMissing, Converter={StaticResource BoolToVis}}"/>
+                                            <Border Width="16"
+                                                    Height="16"
+                                                    CornerRadius="8"
+                                                    Background="#E6F59E0B"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top"
+                                                    Margin="0,-3,-4,0"
+                                                    Visibility="{Binding IsMissing, Converter={StaticResource BoolToVis}}">
+                                                <Path Data="M11,7H13V13H11V7M11,15H13V17H11V15Z"
+                                                      Width="10"
+                                                      Height="10"
+                                                      Stretch="Uniform"
+                                                      Fill="#FF111827"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"/>
+                                            </Border>
                                         </Grid>
                                         <TextBlock Text="{Binding DisplayName}"
                                                    FontSize="11"

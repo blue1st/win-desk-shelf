@@ -808,6 +808,18 @@ namespace DeskShelf
 
         #region Launch / Explorer / URL / Startup
 
+        private static void ShowErrorAlert(string message)
+        {
+            if (System.Windows.Application.Current != null)
+            {
+                ModernDialogWindow.Alert("DeskShelf エラー", message, ModernDialogKind.Error);
+            }
+            else
+            {
+                WpfMessageBox.Show(message, "DeskShelf エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         public static void OpenPath(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
@@ -821,7 +833,7 @@ namespace DeskShelf
             }
             catch (Exception ex)
             {
-                WpfMessageBox.Show($"開けませんでした:\n{ex.Message}", "DeskShelf エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowErrorAlert($"開けませんでした:\n{ex.Message}");
             }
         }
 
@@ -838,7 +850,7 @@ namespace DeskShelf
             }
             catch (Exception ex)
             {
-                WpfMessageBox.Show($"URL を開けませんでした:\n{ex.Message}", "DeskShelf エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowErrorAlert($"URL を開けませんでした:\n{ex.Message}");
             }
         }
 
@@ -866,7 +878,7 @@ namespace DeskShelf
             }
             catch (Exception ex)
             {
-                WpfMessageBox.Show($"エクスプローラーを開けませんでした:\n{ex.Message}", "DeskShelf エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowErrorAlert($"エクスプローラーを開けませんでした:\n{ex.Message}");
             }
         }
 
