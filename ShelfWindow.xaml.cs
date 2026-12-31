@@ -550,6 +550,16 @@ namespace DeskShelf
 
             menu.Items.Add(addFiles);
             menu.Items.Add(addFolder);
+
+            int commonCount = ShelfStore.Instance.CommonDesktopItemCount;
+            if (commonCount > 0)
+            {
+                menu.Items.Add(new Separator());
+                var importCommon = new MenuItem { Header = $"共通デスクトップから取り込む ({commonCount} 件)..." };
+                importCommon.Click += (_, _) => CommonDesktopMigrateWindow.ShowForShelf(ShelfId);
+                menu.Items.Add(importCommon);
+            }
+
             menu.PlacementTarget = AddButton;
             menu.IsOpen = true;
         }
@@ -640,6 +650,14 @@ namespace DeskShelf
             var addFolderItem = new MenuItem { Header = "フォルダを追加..." };
             addFolderItem.Click += (_, _) => PromptAddFolder();
             menu.Items.Add(addFolderItem);
+
+            int commonCount = ShelfStore.Instance.CommonDesktopItemCount;
+            if (commonCount > 0)
+            {
+                var importCommonItem = new MenuItem { Header = $"共通デスクトップから取り込む ({commonCount} 件)..." };
+                importCommonItem.Click += (_, _) => CommonDesktopMigrateWindow.ShowForShelf(ShelfId);
+                menu.Items.Add(importCommonItem);
+            }
 
             menu.Items.Add(new Separator());
 

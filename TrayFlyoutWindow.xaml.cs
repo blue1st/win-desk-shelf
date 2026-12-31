@@ -202,6 +202,17 @@ namespace DeskShelf
                     ? $"すべて戻す ({evacuatedCount})"
                     : "退避項目なし";
 
+                int commonDesktopCount = store.CommonDesktopItemCount;
+                if (commonDesktopCount > 0)
+                {
+                    OrganizeCommonDesktopButton.Visibility = Visibility.Visible;
+                    OrganizeCommonDesktopText.Text = $"共通デスクトップを整理 ({commonDesktopCount} 件)...";
+                }
+                else
+                {
+                    OrganizeCommonDesktopButton.Visibility = Visibility.Collapsed;
+                }
+
                 // 設定
                 StartupToggle.IsChecked = Win32Helper.IsStartupEnabled();
                 AutoUpdateToggle.IsChecked = updater.AutoCheckEnabled;
@@ -542,6 +553,12 @@ namespace DeskShelf
         {
             SafeClose();
             DesktopVaultManager.Instance.RevealVaultInExplorer();
+        }
+
+        private void OrganizeCommonDesktopButton_Click(object sender, RoutedEventArgs e)
+        {
+            SafeClose();
+            CommonDesktopMigrateWindow.ShowForStore();
         }
 
         private void StartupToggle_Click(object sender, RoutedEventArgs e)

@@ -8,6 +8,7 @@ namespace DeskShelf
     {
         public bool AutoRestoreDisplayLayouts { get; set; } = true;
         public bool AutoCheckForUpdates { get; set; } = true;
+        public bool SkipCommonDesktopEvacuateConfirm { get; set; } = false;
         public DateTimeOffset? LastUpdateCheckUtc { get; set; }
         public string? LastNotifiedUpdateTag { get; set; }
         public string? SkippedUpdateTag { get; set; }

@@ -20,6 +20,15 @@ namespace DeskShelf
         Update
     }
 
+    public enum ModernDialogChoice
+    {
+        Dismissed,
+        Primary,
+        Secondary
+    }
+
+    public sealed record ConfirmWithOptionResult(ModernDialogChoice Choice, bool OptionChecked);
+
     public sealed record UpdateDialogResult(bool OpenRelease, bool SkipVersion);
 
     /// <summary>
@@ -35,6 +44,7 @@ namespace DeskShelf
         private const string IconUpdate = "M12,2L14.8,8.6L22,9.3L16.5,14L18.2,21L12,17.3L5.8,21L7.5,14L2,9.3L9.2,8.6L12,2Z";
 
         private bool _isConfirmed;
+        private ModernDialogChoice _choice = ModernDialogChoice.Dismissed;
         private bool _focusInputOnLoad;
 
         private ModernDialogWindow()
@@ -127,12 +137,14 @@ namespace DeskShelf
             if (e.Key == Key.Escape && e.ImeProcessedKey == Key.None)
             {
                 _isConfirmed = false;
+                _choice = ModernDialogChoice.Dismissed;
                 Close();
                 e.Handled = true;
             }
             else if (e.Key == Key.Enter && e.ImeProcessedKey == Key.None && !_focusInputOnLoad)
             {
                 _isConfirmed = true;
+                _choice = ModernDialogChoice.Primary;
                 Close();
                 e.Handled = true;
             }
@@ -143,6 +155,7 @@ namespace DeskShelf
             if (e.Key == Key.Enter && e.ImeProcessedKey == Key.None)
             {
                 _isConfirmed = true;
+                _choice = ModernDialogChoice.Primary;
                 Close();
                 e.Handled = true;
             }
@@ -151,12 +164,16 @@ namespace DeskShelf
         private void PrimaryButton_Click(object sender, RoutedEventArgs e)
         {
             _isConfirmed = true;
+            _choice = ModernDialogChoice.Primary;
             Close();
         }
 
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
             _isConfirmed = false;
+            _choice = ReferenceEquals(sender, SecondaryButton)
+                ? ModernDialogChoice.Secondary
+                : ModernDialogChoice.Dismissed;
             Close();
         }
 
@@ -178,6 +195,33 @@ namespace DeskShelf
             dialog.ConfigureKind(kind, isDangerous);
             dialog.ShowDialog();
             return dialog._isConfirmed;
+        }
+
+        public static ConfirmWithOptionResult ConfirmWithOption(
+            string title,
+            string message,
+            string optionLabel,
+            bool initialOptionChecked = false,
+            string primaryText = "実行する",
+            string secondaryText = "キャンセル",
+            ModernDialogKind kind = ModernDialogKind.Question,
+            bool isDangerous = false)
+        {
+            var dialog = new ModernDialogWindow { Width = 472 };
+            dialog.Title = title;
+            dialog.TitleText.Text = title;
+            dialog.MessageText.Text = message;
+            dialog.MessageText.Visibility = Visibility.Visible;
+            dialog.OptionToggleCheckBox.Content = optionLabel;
+            dialog.OptionToggleCheckBox.IsChecked = initialOptionChecked;
+            dialog.OptionToggleContainer.Visibility = Visibility.Visible;
+            dialog.PrimaryButton.Content = primaryText;
+            dialog.SecondaryButton.Content = secondaryText;
+            dialog.ConfigureKind(kind, isDangerous);
+            dialog.ShowDialog();
+            return new ConfirmWithOptionResult(
+                Choice: dialog._choice,
+                OptionChecked: dialog.OptionToggleCheckBox.IsChecked == true);
         }
 
         public static void Alert(

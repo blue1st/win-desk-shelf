@@ -22,6 +22,12 @@ namespace DeskShelf
         {
             base.OnStartup(e);
 
+            if (ElevatedCommonDesktopCleaner.TryHandleCommandLineArgs(e.Args, out int exitCode))
+            {
+                Shutdown(exitCode);
+                return;
+            }
+
             DispatcherUnhandledException += OnDispatcherUnhandledException;
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
 

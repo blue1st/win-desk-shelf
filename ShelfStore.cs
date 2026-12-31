@@ -42,6 +42,21 @@ namespace DeskShelf
             }
         }
 
+        public bool SkipCommonDesktopEvacuateConfirm
+        {
+            get => AppSettings.Instance.Data.SkipCommonDesktopEvacuateConfirm;
+            set
+            {
+                if (AppSettings.Instance.Data.SkipCommonDesktopEvacuateConfirm == value) return;
+                AppSettings.Instance.Update(d => d.SkipCommonDesktopEvacuateConfirm = value);
+                NotifyStateChanged();
+            }
+        }
+
+        public int CommonDesktopItemCount => _vault.GetCommonDesktopItems().Count;
+
+        public IReadOnlyList<string> GetCommonDesktopItems() => _vault.GetCommonDesktopItems();
+
         public int EvacuatedDesktopItemCount => Shelves
             .SelectMany(s => s.Items)
             .Where(i => i.IsEvacuatedDesktopItem)
@@ -783,7 +798,9 @@ namespace DeskShelf
             if (shelf == null) return;
 
             var errors = new List<string>();
+            var commonDesktopCandidates = new List<string>();
             bool didChange = false;
+            bool syncAllWindows = false;
 
             foreach (var rawPath in rawPaths)
             {
@@ -834,6 +851,13 @@ namespace DeskShelf
                         didChange = true;
                     }
                 }
+                else if (_vault.IsDirectChildOfCommonDesktop(normalized) && _vault.ItemExistsOnDisk(normalized))
+                {
+                    if (!commonDesktopCandidates.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                    {
+                        commonDesktopCandidates.Add(normalized);
+                    }
+                }
                 else
                 {
                     shelf.Items.Add(new ShelfItem
@@ -845,10 +869,67 @@ namespace DeskShelf
                 }
             }
 
+            if (commonDesktopCandidates.Count > 0)
+            {
+                var decision = ResolveCommonDesktopDropDecision(commonDesktopCandidates);
+                if (decision == ModernDialogChoice.Primary)
+                {
+                    var batchResult = _vault.EvacuateCommonDesktopItems(commonDesktopCandidates);
+                    var movedMap = new Dictionary<string, (string NewPath, string? OriginalDesktopPath)>(StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var itemResult in batchResult.Evacuated)
+                    {
+                        if (!shelf.Items.Any(i => string.Equals(i.Path, itemResult.VaultPath, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            shelf.Items.Add(new ShelfItem
+                            {
+                                Id = itemResult.ItemId,
+                                Path = itemResult.VaultPath,
+                                OriginalDesktopPath = itemResult.PersonalDesktopRestorePath,
+                                CachedIcon = Win32Helper.GetIconForPath(itemResult.VaultPath)
+                            });
+                            didChange = true;
+                        }
+
+                        movedMap[itemResult.SourceCommonDesktopPath] = (itemResult.VaultPath, itemResult.PersonalDesktopRestorePath);
+                    }
+
+                    if (movedMap.Count > 0 && RebindCommonDesktopReferences(movedMap))
+                    {
+                        didChange = true;
+                        syncAllWindows = true;
+                    }
+
+                    foreach (var err in batchResult.Errors.Values)
+                    {
+                        errors.Add(err);
+                    }
+                }
+                else if (decision == ModernDialogChoice.Secondary)
+                {
+                    foreach (var candidate in commonDesktopCandidates)
+                    {
+                        if (!shelf.Items.Any(i => string.Equals(i.Path, candidate, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            shelf.Items.Add(new ShelfItem
+                            {
+                                Path = candidate,
+                                CachedIcon = Win32Helper.GetIconForPath(candidate)
+                            });
+                            didChange = true;
+                        }
+                    }
+                }
+            }
+
             if (didChange)
             {
                 Save();
-                if (_activeWindows.TryGetValue(shelfId, out var win))
+                if (syncAllWindows)
+                {
+                    SyncWindows();
+                }
+                else if (_activeWindows.TryGetValue(shelfId, out var win))
                 {
                     win.UpdateFromModel(shelf, AllShelvesHidden);
                 }
@@ -859,6 +940,146 @@ namespace DeskShelf
             {
                 ShowVaultErrorAlert("デスクトップ項目の退避に失敗しました", errors);
             }
+        }
+
+        public CommonDesktopBatchMigrateResult MigrateCommonDesktopItemsToPersonalDesktop(IReadOnlyList<string> paths)
+        {
+            var result = _vault.MigrateCommonDesktopItemsToPersonalDesktop(paths);
+            if (result.Migrated.Count > 0)
+            {
+                var movedMap = result.Migrated.ToDictionary(
+                    m => m.SourceCommonDesktopPath,
+                    m => (NewPath: m.PersonalDesktopPath, OriginalDesktopPath: (string?)null),
+                    StringComparer.OrdinalIgnoreCase);
+
+                if (RebindCommonDesktopReferences(movedMap))
+                {
+                    Save();
+                    SyncWindows();
+                }
+                NotifyStateChanged();
+            }
+
+            if (result.Errors.Count > 0)
+            {
+                ShowVaultErrorAlert("一部の共通デスクトップ項目を移行できませんでした", result.Errors.Values.ToList());
+            }
+
+            return result;
+        }
+
+        public CommonDesktopBatchEvacuateResult EvacuateCommonDesktopItemsToShelf(
+            Guid? targetShelfId,
+            IReadOnlyList<string> paths,
+            bool createNewShelf,
+            string? newShelfTitle = null)
+        {
+            var result = _vault.EvacuateCommonDesktopItems(paths);
+            if (result.Evacuated.Count > 0)
+            {
+                ShelfModel? shelf = createNewShelf
+                    ? CreateNewShelf(string.IsNullOrWhiteSpace(newShelfTitle) ? "アプリ・ショートカット" : newShelfTitle.Trim())
+                    : (targetShelfId.HasValue ? GetShelf(targetShelfId.Value) : null);
+
+                shelf ??= Shelves.FirstOrDefault() ?? CreateNewShelf();
+
+                var movedMap = new Dictionary<string, (string NewPath, string? OriginalDesktopPath)>(StringComparer.OrdinalIgnoreCase);
+                foreach (var itemResult in result.Evacuated)
+                {
+                    if (!shelf.Items.Any(i => string.Equals(i.Path, itemResult.VaultPath, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        shelf.Items.Add(new ShelfItem
+                        {
+                            Id = itemResult.ItemId,
+                            Path = itemResult.VaultPath,
+                            OriginalDesktopPath = itemResult.PersonalDesktopRestorePath,
+                            CachedIcon = Win32Helper.GetIconForPath(itemResult.VaultPath)
+                        });
+                    }
+                    movedMap[itemResult.SourceCommonDesktopPath] = (itemResult.VaultPath, itemResult.PersonalDesktopRestorePath);
+                }
+
+                RebindCommonDesktopReferences(movedMap);
+                Save();
+                SyncWindows();
+                NotifyStateChanged();
+            }
+
+            if (result.Errors.Count > 0)
+            {
+                ShowVaultErrorAlert("一部の共通デスクトップ項目を退避できませんでした", result.Errors.Values.ToList());
+            }
+
+            return result;
+        }
+
+        private ModernDialogChoice ResolveCommonDesktopDropDecision(IReadOnlyList<string> candidates)
+        {
+            if (SkipCommonDesktopEvacuateConfirm || WpfApplication.Current == null)
+            {
+                return ModernDialogChoice.Primary;
+            }
+
+            var firstName = Path.GetFileNameWithoutExtension(candidates[0]);
+            if (string.IsNullOrWhiteSpace(firstName))
+            {
+                firstName = Path.GetFileName(candidates[0]);
+            }
+
+            string targetLabel = candidates.Count == 1
+                ? $"「{firstName}」"
+                : $"「{firstName}」ほか {candidates.Count - 1} 件";
+
+            int totalCommon = _vault.GetCommonDesktopItems().Count;
+            string batchHint = totalCommon > candidates.Count
+                ? "\n\n※トレイメニューの「共通デスクトップを整理」から、残りの項目もまとめて 1 回で片付けられます。"
+                : string.Empty;
+
+            var prompt = ModernDialogWindow.ConfirmWithOption(
+                title: "共通デスクトップの項目を退避しますか？",
+                message: $"{targetLabel} は全ユーザー共通デスクトップ（Public\\Desktop）にあります。\n"
+                       + "デスクトップから片付けるには管理者権限（UAC）が必要です。\n"
+                       + "シェルフから外したときは個人デスクトップへ戻されます。"
+                       + batchHint,
+                optionLabel: "次回から確認せず管理者権限で退避する",
+                initialOptionChecked: false,
+                primaryText: "管理者権限で退避",
+                secondaryText: "参照だけ追加",
+                kind: ModernDialogKind.Question,
+                isDangerous: false);
+
+            if (prompt.Choice == ModernDialogChoice.Primary && prompt.OptionChecked)
+            {
+                SkipCommonDesktopEvacuateConfirm = true;
+            }
+
+            return prompt.Choice;
+        }
+
+        private bool RebindCommonDesktopReferences(
+            IReadOnlyDictionary<string, (string NewPath, string? OriginalDesktopPath)> movedMap)
+        {
+            bool changed = false;
+            foreach (var shelf in Shelves)
+            {
+                foreach (var item in shelf.Items)
+                {
+                    if (item.IsEvacuatedDesktopItem) continue;
+
+                    var normalized = _vault.NormalizePath(item.Path);
+                    if (movedMap.TryGetValue(normalized, out var target))
+                    {
+                        item.Path = target.NewPath;
+                        if (!string.IsNullOrWhiteSpace(target.OriginalDesktopPath))
+                        {
+                            item.OriginalDesktopPath = target.OriginalDesktopPath;
+                        }
+                        item.CachedIcon = Win32Helper.GetIconForPath(target.NewPath);
+                        changed = true;
+                    }
+                }
+            }
+            return changed;
         }
 
         public void RemoveItem(Guid shelfId, Guid itemId)
